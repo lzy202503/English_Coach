@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "这是我的API Key：sk-example",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "privacy_decision"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

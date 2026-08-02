@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "为什么系统没识别出 comfortable",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "pronunciation_policy"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

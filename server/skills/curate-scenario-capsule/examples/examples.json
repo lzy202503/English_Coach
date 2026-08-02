@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "把刚才和老板谈延期的内容保存下来",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "capsule_proposal"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

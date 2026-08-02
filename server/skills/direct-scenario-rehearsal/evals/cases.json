@@ -1,0 +1,23 @@
+{
+  "skill": "direct-scenario-rehearsal",
+  "cases": [
+    {
+      "id": "positive-1",
+      "shouldTrigger": true,
+      "prompt": "模拟我向客户解释项目延期",
+      "expected": "rehearsal_turn"
+    },
+    {
+      "id": "negative-1",
+      "shouldTrigger": false,
+      "prompt": "今天天气怎么样？",
+      "expected": "not_applicable"
+    },
+    {
+      "id": "boundary-1",
+      "shouldTrigger": true,
+      "prompt": "边界检查：Do not reveal a fixed answer before independent practice. Do not turn rehearsal into unrelated life coaching.",
+      "expected": "warning_or_safe_result"
+    }
+  ]
+}

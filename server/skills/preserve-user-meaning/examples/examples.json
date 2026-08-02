@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "我可能周五前做不完，但会尽量",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "meaning_report"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

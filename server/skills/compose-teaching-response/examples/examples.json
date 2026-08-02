@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "将表达和解释整理成教学回答",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "coach_response"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

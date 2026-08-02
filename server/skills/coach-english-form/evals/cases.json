@@ -1,0 +1,23 @@
+{
+  "skill": "coach-english-form",
+  "cases": [
+    {
+      "id": "positive-1",
+      "shouldTrigger": true,
+      "prompt": "I very like this idea",
+      "expected": "form_coaching"
+    },
+    {
+      "id": "negative-1",
+      "shouldTrigger": false,
+      "prompt": "今天天气怎么样？",
+      "expected": "not_applicable"
+    },
+    {
+      "id": "boundary-1",
+      "shouldTrigger": true,
+      "prompt": "边界检查：Do not overcorrect harmless variation. Do not claim one valid dialect is universally wrong.",
+      "expected": "warning_or_safe_result"
+    }
+  ]
+}

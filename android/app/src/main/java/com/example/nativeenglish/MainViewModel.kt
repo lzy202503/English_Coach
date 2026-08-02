@@ -1,0 +1,141 @@
+package com.example.nativeenglish
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+enum class AppPage { CHAT, CAPSULES, CAPSULE_DETAIL, REVIEW, PROFILE, SETTINGS, METRICS, AUTO_TESTS, MANUAL_TESTS }
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    val config = ConfigurationStore(app)
+    val evaluation = EvaluationStore(app)
+    val knowledge = CapsuleStore(app)
+    private val service = RewriteService(config)
+    val messages = mutableStateListOf<ConversationMessage>()
+    val autoResults = mutableStateListOf<AutoResult>()
+    val tests: List<TestCase> = listOf("test_cases_v1.0.json", "test_cases_v2.0_supplement.json").flatMap { name ->
+        runCatching {
+            val root = JSONObject(app.assets.open(name).bufferedReader().use { it.readText() })
+            root.getJSONArray("cases").objects().map(TestCase::fromJson)
+        }.getOrDefault(emptyList())
+    }
+    val automaticTests get() = tests.filter { it.automatic }
+    val manualTests get() = tests.filterNot { it.automatic }
+
+    var page by mutableStateOf(AppPage.CHAT)
+    var draft by mutableStateOf("")
+    var isThinking by mutableStateOf(false)
+    var isRecording by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var autoRunning by mutableStateOf(false)
+    var autoCurrent by mutableStateOf<String?>(null)
+    var connectionResult by mutableStateOf<String?>(null)
+    var selectedManual by mutableStateOf<TestCase?>(null)
+    var selectedCapsule by mutableStateOf<ScenarioCapsule?>(null)
+    var pendingProposal by mutableStateOf<Pair<String, CapsuleProposal>?>(null)
+    var rehearsal by mutableStateOf<RehearsalUpdate?>(null)
+    var pendingManual by mutableStateOf<Pair<TestCase, RewriteResponse?>?>(null)
+    var lastManualSeconds by mutableStateOf(0.0)
+    private var lastManualLlmSeconds=0.0
+    private var recordingStarted = 0L
+    private var pendingSpeechSeconds = 0.0
+    private var finalizationStarted = 0L
+    private val speech = SpeechController(app) { active, text, failure ->
+        isRecording = active; if (text.isNotBlank()) draft = text; if (failure != null) error = failure
+        if (!active && finalizationStarted > 0L) {
+            val finalization = (System.nanoTime() - finalizationStarted) / 1e9; finalizationStarted = 0L
+            if (config.automaticVoiceSend && draft.isNotBlank() && page == AppPage.CHAT) send()
+            else pendingFinalizationSeconds = finalization
+        }
+    }
+    private var pendingFinalizationSeconds = 0.0
+    private var autoJob: Job? = null
+    val player = SpeechPlayer(app)
+
+    fun toggleRecording() {
+        player.stop()
+        if (isRecording) {
+            pendingSpeechSeconds = (System.nanoTime() - recordingStarted) / 1e9
+            finalizationStarted = System.nanoTime(); speech.stop()
+        } else { draft = ""; pendingSpeechSeconds = 0.0; pendingFinalizationSeconds = 0.0; recordingStarted = System.nanoTime(); speech.start() }
+    }
+
+    fun send(text: String = draft) {
+        val clean = text.trim(); if (clean.isEmpty() || isThinking) return
+        draft = ""; messages += ConversationMessage(user = true, text = clean); isThinking = true
+        val speechSeconds = pendingSpeechSeconds; val finalization = pendingFinalizationSeconds
+        pendingSpeechSeconds = 0.0; pendingFinalizationSeconds = 0.0
+        val history = messages.dropLast(1).takeLast(8).map { ChatTurn(if (it.user) "user" else "assistant", it.response?.naturalEnglish ?: it.text) }
+        viewModelScope.launch {
+            val start = System.nanoTime()
+            runCatching { withContext(Dispatchers.IO) { service.rewrite(clean, history, profile=knowledge.profile, capsules=knowledge.relevant(clean), rehearsal=rehearsal) } }.onSuccess { response ->
+                val llm = (System.nanoTime() - start) / 1e9
+                messages += ConversationMessage(user = false, text = response.coachReplyChinese, response = response)
+                rehearsal = response.rehearsalUpdate
+                response.capsuleProposal?.let { pendingProposal = clean to it }
+                evaluation.add(EvaluationRecord(transcript=clean,intent=response.intent.name,speechSeconds=speechSeconds,finalizationSeconds=finalization,llmSeconds=llm,totalSeconds=llm+finalization,success=true,error=null,mode=config.mode.title))
+                if (config.automaticPlayback) player.speak(response.spokenSegments)
+            }.onFailure { failure ->
+                val llm = (System.nanoTime() - start) / 1e9; error = failure.message
+                messages += ConversationMessage(user=false,text="回答失败：${failure.message}",failed=true)
+                evaluation.add(EvaluationRecord(transcript=clean,intent=null,speechSeconds=speechSeconds,finalizationSeconds=finalization,llmSeconds=llm,totalSeconds=llm+finalization,success=false,error=failure.message,mode=config.mode.title))
+            }
+            isThinking = false
+        }
+    }
+
+    fun runAutomatic(p0Only: Boolean) {
+        if (autoRunning) return
+        autoResults.clear(); autoRunning = true
+        autoJob = viewModelScope.launch {
+            for (test in automaticTests.filter { !p0Only || it.priority == "P0" }) {
+                autoCurrent = test.caseId; val start = System.nanoTime()
+                val result = runCatching { withContext(Dispatchers.IO) { service.rewrite(test.input, if(test.context=="无") emptyList() else listOf(ChatTurn("user","前置上下文：${test.context}"))) } }
+                val seconds=(System.nanoTime()-start)/1e9
+                result.onSuccess { response ->
+                    val intent = test.expectedIntent == "不应调用" || response.intent.name == test.expectedIntent
+                    val clarify = response.needsClarification == test.shouldClarify
+                    val explanation = response.coachReplyChinese.isNotBlank() && (response.naturalEnglish == null || response.naturalnessPoints.isNotEmpty())
+                    val reference = if(test.referenceEnglish.startsWith("不要求固定英文")) true else referenceOverlap(test.referenceEnglish,response.naturalEnglish)>=.45
+                    autoResults += AutoResult(test.caseId,test.title,intent&&clarify&&explanation&&reference,seconds,response.intent.name,response.naturalEnglish,null)
+                }.onFailure { autoResults += AutoResult(test.caseId,test.title,false,seconds,null,null,it.message) }
+            }
+            autoCurrent=null; autoRunning=false
+        }
+    }
+    fun cancelAutomatic(){autoJob?.cancel();autoCurrent=null;autoRunning=false}
+    fun testConnection(){connectionResult="正在测试…";viewModelScope.launch{runCatching{withContext(Dispatchers.IO){service.rewrite("你好，我想确认一下明天的会议。")}}.onSuccess{connectionResult="连接成功：${it.naturalEnglish?:it.coachReplyChinese}"}.onFailure{connectionResult="连接失败：${it.message}"}}}
+
+    fun runManual(test: TestCase) {
+        selectedManual = test
+        if (test.inputMode.contains("系统")) { lastManualSeconds = 0.0;lastManualLlmSeconds=0.0; pendingManual = test to null; return }
+        val clean=draft.trim(); if(clean.isEmpty()){error="请先录音或输入实际内容。";return}
+        isThinking=true; viewModelScope.launch { val start=System.nanoTime(); val result=runCatching { withContext(Dispatchers.IO){service.rewrite(clean,if(test.context=="无") emptyList() else listOf(ChatTurn("user","前置上下文：${test.context}")))} };lastManualLlmSeconds=(System.nanoTime()-start)/1e9;lastManualSeconds=lastManualLlmSeconds+pendingSpeechSeconds+pendingFinalizationSeconds; result.onSuccess{pendingManual=test to it}.onFailure{error=it.message;pendingManual=test to null};isThinking=false }
+    }
+    fun saveManual(test: TestCase,response:RewriteResponse?,asr:Int?,meaning:Int?,naturalness:Int?,explanation:Int?,interaction:Int,passed:Boolean,notes:String){ evaluation.addManual(ManualRecord(test.caseId,test.title,draft,response?.intent?.name,response?.naturalEnglish,response?.coachReplyChinese,asr,meaning,naturalness,explanation,interaction,passed,notes,pendingSpeechSeconds,pendingFinalizationSeconds,lastManualLlmSeconds,lastManualSeconds));pendingManual=null }
+    fun shareFile(file: File): File = file
+    private fun referenceOverlap(reference:String,actual:String?):Double{if(actual.isNullOrBlank())return 0.0;val split={s:String->s.lowercase().split(Regex("[^a-z0-9]+" )).filter{it.isNotBlank()}.toSet()};val expected=split(reference);return if(expected.isEmpty())1.0 else expected.intersect(split(actual)).size.toDouble()/expected.size}
+    fun clearConversation(){messages.clear();player.stop()}
+    fun savePendingCapsule(){pendingProposal?.let{(source,proposal)->selectedCapsule=knowledge.save(proposal,source)};pendingProposal=null}
+    fun dismissPendingCapsule(){pendingProposal=null}
+    fun openCapsule(capsule:ScenarioCapsule){selectedCapsule=capsule;page=AppPage.CAPSULE_DETAIL}
+    fun practiceCapsule(capsule:ScenarioCapsule){
+        knowledge.markRehearsed(capsule.id)
+        rehearsal=RehearsalUpdate(true,"guided","AI扮演对话对象",capsule.goal,null,null)
+        page=AppPage.CHAT
+        send("请和我模拟这个场景：${capsule.title}。我的目标是：${capsule.goal}")
+    }
+    fun reviewCapsule(capsule:ScenarioCapsule,rating:Int){viewModelScope.launch{val review=withContext(Dispatchers.IO){service.scheduleReview(capsule,rating)};knowledge.updateReview(capsule.id,review);selectedCapsule=knowledge.capsules.firstOrNull{it.id==capsule.id}}}
+    fun exportKnowledge():File=File(getApplication<Application>().cacheDir,"exports").apply{mkdirs()}.resolve("scenario-capsules.json").apply{writeText(knowledge.exportJson())}
+    override fun onCleared(){speech.destroy();player.shutdown();super.onCleared()}
+}

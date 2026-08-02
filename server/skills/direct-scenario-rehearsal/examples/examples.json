@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "模拟我向客户解释项目延期",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "rehearsal_turn"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

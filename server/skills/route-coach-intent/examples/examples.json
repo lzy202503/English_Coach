@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "用户说“我不知道怎么劝爸爸戒烟”",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "scenario_coaching"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

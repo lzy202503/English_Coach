@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "如何礼貌地反对老板的计划",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "pragmatics_coaching"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

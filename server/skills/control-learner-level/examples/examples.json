@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "A2用户需要礼貌拒绝同事",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "level_constraints"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

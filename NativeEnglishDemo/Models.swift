@@ -1,0 +1,165 @@
+import Foundation
+
+enum RewriteTone: String, CaseIterable, Identifiable, Codable {
+    case conversational = "日常口语"
+    case business = "商务"
+    case concise = "简洁"
+    case polite = "礼貌"
+    var id: String { rawValue }
+}
+
+enum CoachIntent: String, Codable {
+    case express, polish, teach, clarify, scenario, practice, review
+}
+
+struct ChatTurn: Codable {
+    let role: String
+    let content: String
+}
+
+struct RewriteRequest: Codable {
+    let transcript: String
+    let tone: RewriteTone
+    let history: [ChatTurn]
+    var learnerProfile: LearnerProfile? = nil
+    var relevantCapsules: [CapsuleSummary] = []
+    var rehearsalState: RehearsalUpdate? = nil
+}
+
+struct NaturalnessPoint: Codable, Identifiable {
+    var id: String { part + explanationChinese }
+    let part: String
+    let explanationChinese: String
+}
+
+struct SpokenSegment: Codable, Identifiable {
+    var id: String { language + text }
+    let language: String
+    let text: String
+}
+
+struct RecommendedExpression: Codable, Identifiable {
+    var id: String { english + register }
+    let english: String
+    let chinese: String
+    let register: String
+    let rationaleChinese: String
+}
+
+struct LearningPoint: Codable, Identifiable {
+    var id: String { title + example }
+    let title: String
+    let explanationChinese: String
+    let example: String
+}
+
+struct ScenarioFrame: Codable {
+    let goal: String
+    let relationship: String
+    let channel: String
+    let tone: String
+    let risk: String
+}
+
+struct RehearsalUpdate: Codable {
+    let active: Bool
+    let stage: String
+    let role: String
+    let goal: String
+    let aiTurn: String?
+    let debrief: String?
+}
+
+struct CapsuleProposal: Codable {
+    let title: String
+    let summary: String
+    let category: String
+    let relationship: String
+    let goal: String
+    let expressions: [String]
+    let learningPoints: [String]
+    let strategy: String
+    let tags: [String]
+    let requiresConfirmation: Bool
+}
+
+struct SkillTrace: Codable, Identifiable {
+    var id: String { name + version }
+    let name: String
+    let version: String
+    let status: String
+}
+
+struct ResponseMetrics: Codable {
+    let providerMs: Int?
+    let totalMs: Int?
+    let model: String?
+    let inputTokens: Int?
+    let outputTokens: Int?
+}
+
+struct RewriteResponse: Codable {
+    let intent: CoachIntent
+    let coachReplyChinese: String
+    let originalText: String
+    let naturalEnglish: String?
+    let alternative: String?
+    let naturalnessPoints: [NaturalnessPoint]
+    let examples: [String]
+    let spokenSegments: [SpokenSegment]
+    let needsClarification: Bool
+    let suggestedActions: [String]
+    var contractVersion: Int? = nil
+    var routeConfidence: Double? = nil
+    var scenarioFrame: ScenarioFrame? = nil
+    var recommendedExpressions: [RecommendedExpression]? = nil
+    var learningPoints: [LearningPoint]? = nil
+    var rehearsalUpdate: RehearsalUpdate? = nil
+    var capsuleProposal: CapsuleProposal? = nil
+    var skillTrace: [SkillTrace]? = nil
+    var metrics: ResponseMetrics? = nil
+    var warnings: [String]? = nil
+}
+
+enum MessageRole: String, Codable { case user, assistant }
+enum MessageStatus: String, Codable { case sending, completed, failed }
+
+struct ConversationMessage: Identifiable, Codable {
+    let id: UUID
+    let role: MessageRole
+    var text: String
+    var response: RewriteResponse?
+    var status: MessageStatus
+    let createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        role: MessageRole,
+        text: String,
+        response: RewriteResponse? = nil,
+        status: MessageStatus = .completed,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.response = response
+        self.status = status
+        self.createdAt = createdAt
+    }
+}
+
+struct EvaluationRecord: Identifiable, Codable {
+    let id: UUID
+    let createdAt: Date
+    let transcript: String
+    let intent: CoachIntent?
+    let speechSeconds: Double
+    let finalizationSeconds: Double
+    let llmSeconds: Double
+    let totalSeconds: Double
+    let success: Bool
+    let errorType: String?
+    let modelMode: String
+    var userRating: Int?
+}

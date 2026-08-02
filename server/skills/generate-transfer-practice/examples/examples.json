@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "把拒绝同事的表达迁移到拒绝客户",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "transfer_task"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

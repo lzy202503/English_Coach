@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "评测一条场景教练回答",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "evaluation_report"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

@@ -1,0 +1,262 @@
+import Foundation
+
+protocol RewriteServing {
+    func rewrite(_ request: RewriteRequest) async throws -> RewriteResponse
+}
+
+enum RewriteServiceFactory {
+    @MainActor
+    static func make(_ configuration: ModelConfiguration) throws -> any RewriteServing {
+        if let message = configuration.validationMessage { throw RewriteServiceError.configuration(message) }
+        switch configuration.mode {
+        case .mock:
+            return MockRewriteService()
+        case .backend:
+            guard let url = URL(string: configuration.normalizedBaseURL) else { throw RewriteServiceError.invalidURL }
+            return BackendRewriteService(baseURL: url)
+        case .direct:
+            guard let url = URL(string: configuration.normalizedBaseURL) else { throw RewriteServiceError.invalidURL }
+            return DirectLLMRewriteService(
+                baseURL: url,
+                apiKey: configuration.normalizedAPIKey,
+                model: configuration.model
+            )
+        }
+    }
+}
+
+enum RewriteServiceError: LocalizedError {
+    case invalidURL, configuration(String), provider(String), malformedOutput
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: return "API URL 无效。"
+        case .configuration(let message): return message
+        case .provider(let message): return "模型服务错误：\(message)"
+        case .malformedOutput: return "模型返回格式无法解析，请确认模型支持标准 Chat Completions。"
+        }
+    }
+}
+
+struct MockRewriteService: RewriteServing {
+    func rewrite(_ request: RewriteRequest) async throws -> RewriteResponse {
+        try await Task.sleep(for: .milliseconds(450))
+        let source = request.transcript
+        if source.contains("区别") || source.contains("为什么") {
+            return RewriteResponse(
+                intent: .teach,
+                coachReplyChinese: "这里更自然的关键是使用英语里的固定搭配，而不是逐字翻译。",
+                originalText: source,
+                naturalEnglish: nil,
+                alternative: nil,
+                naturalnessPoints: [],
+                examples: ["Sorry, I’m running a little late."],
+                spokenSegments: [.init(language: "en-US", text: "Sorry, I’m running a little late.")],
+                needsClarification: false,
+                suggestedActions: ["给我更多例句", "让我练习"]
+            )
+        }
+        let scenario = ["怎么", "如何", "劝", "拒绝", "老板", "客户"].contains { source.contains($0) }
+        let natural = scenario
+            ? "I understand your concern, and I’d like to find an option that works for both of us."
+            : "I think this proposal could work, but we still need to consider the budget."
+        return RewriteResponse(
+            intent: scenario ? .scenario : .express,
+            coachReplyChinese: scenario ? "这个场景需要兼顾内容和关系：先认可对方，再提出诉求。" : "你的意思很清楚。下面这个版本在语气和搭配上更自然。",
+            originalText: source,
+            naturalEnglish: natural,
+            alternative: "This proposal looks workable, although we should take the budget into account.",
+            naturalnessPoints: [
+                .init(part: "could work", explanationChinese: "比 can work 更委婉，适合表达谨慎判断。"),
+                .init(part: "consider the budget", explanationChinese: "是英语里表达“考虑预算”的自然搭配。")
+            ],
+            examples: ["This plan could work with a few changes."],
+            spokenSegments: [.init(language: "en-US", text: natural)],
+            needsClarification: false,
+            suggestedActions: scenario ? ["开始实战演练", "保存为场景胶囊"] : ["更口语", "更礼貌", "详细解释"],
+            contractVersion: 2,
+            routeConfidence: 0.93,
+            scenarioFrame: .init(goal: scenario ? "得体表达真实诉求" : "自然表达", relationship: "根据用户描述", channel: "spoken", tone: request.tone.rawValue, risk: scenario ? "medium" : "low"),
+            recommendedExpressions: [.init(english: natural, chinese: "推荐表达", register: "自然、得体", rationaleChinese: "保留原意并照顾关系。")],
+            learningPoints: [.init(title: "沟通顺序", explanationChinese: "先认可，再提出诉求。", example: natural)],
+            capsuleProposal: scenario ? .init(title: "兼顾双方的沟通", summary: "先认可对方，再提出共同寻找方案。", category: "真实沟通", relationship: "根据用户描述", goal: "得体表达诉求", expressions: [natural], learningPoints: ["I understand your concern", "works for both of us"], strategy: "认可 → 诉求 → 共同方案", tags: ["沟通", "协商"], requiresConfirmation: true) : nil,
+            skillTrace: [.init(name: "mock-skill-runtime", version: "local", status: "applied")],
+            metrics: .init(providerMs: 0, totalMs: 450, model: "mock", inputTokens: nil, outputTokens: nil),
+            warnings: ["这是 Mock 返回。"]
+        )
+    }
+}
+
+struct BackendRewriteService: RewriteServing {
+    let baseURL: URL
+    func rewrite(_ payload: RewriteRequest) async throws -> RewriteResponse {
+        let endpoint = baseURL.path.hasSuffix("/v1") ? baseURL.appendingPathComponent("coach") : baseURL.appendingPathComponent("v1/coach")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(payload)
+        request.timeoutInterval = 30
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(RewriteResponse.self, from: data)
+    }
+}
+
+struct DirectLLMRewriteService: RewriteServing {
+    let baseURL: URL
+    let apiKey: String
+    let model: String
+
+    func rewrite(_ payload: RewriteRequest) async throws -> RewriteResponse {
+        let history = payload.history.suffix(8).map { "\($0.role): \($0.content)" }.joined(separator: "\n")
+        let prompt = """
+        You are a bilingual AI spoken-English coach for native Chinese speakers.
+        The user may speak Chinese, English, or mix both. Infer the intent without requiring a mode switch.
+
+        Choose exactly one intent:
+        - express: turn the user's meaning into natural English.
+        - polish: improve English the user already attempted.
+        - teach: answer a vocabulary, grammar, usage, or naturalness question.
+        - clarify: ask one concise Chinese question only when essential information is missing.
+        - practice: continue a speaking practice interaction.
+        - scenario: recommend appropriate English from a described real-life scene.
+        - review: retrieve and transfer a previously learned expression.
+
+        Requirements:
+        1. Preserve meaning, names, numbers, dates, commitments, and technical terms. Never invent facts.
+        2. Use Chinese for coaching explanations and English for target expressions/examples.
+        3. For express or polish, explain 1-3 specific words, collocations, word orders, or sentence patterns that make the result natural.
+        4. If the user's English is already natural, say so; do not force unnecessary changes.
+        5. spokenSegments contains only content worth reading aloud. Use en-US for English and zh-CN for a necessary Chinese clarification.
+        6. Keep the response concise and useful for speaking practice.
+        7. Return JSON only, with every field present.
+
+        JSON contractVersion 2 requires every field:
+        {
+          "contractVersion":2,
+          "intent":"express|polish|teach|clarify|scenario|practice|review",
+          "routeConfidence":0.9,
+          "coachReplyChinese":"string",
+          "originalText":"string",
+          "naturalEnglish":"string or null",
+          "alternative":"string or null",
+          "naturalnessPoints":[{"part":"string","explanationChinese":"string"}],
+          "examples":["string"],
+          "spokenSegments":[{"language":"en-US or zh-CN","text":"string"}],
+          "needsClarification":false,
+          "suggestedActions":["string"],
+          "scenarioFrame":{"goal":"string","relationship":"string","channel":"string","tone":"string","risk":"string"},
+          "recommendedExpressions":[{"english":"string","chinese":"string","register":"string","rationaleChinese":"string"}],
+          "learningPoints":[{"title":"string","explanationChinese":"string","example":"string"}],
+          "rehearsalUpdate":null,
+          "capsuleProposal":null,
+          "skillTrace":[{"name":"direct-contract","version":"2","status":"applied"}],
+          "metrics":{"providerMs":null,"totalMs":null,"model":"string","inputTokens":null,"outputTokens":null},
+          "warnings":["开发直连未使用完整Skill后端"]
+        }
+
+        Recent context:
+        \(history.isEmpty ? "(none)" : history)
+
+        Requested tone: \(payload.tone.rawValue)
+        Current user input: \(payload.transcript)
+        """
+        return try await perform(prompt: prompt, includeResponseFormat: true)
+    }
+
+    private func perform(prompt: String, includeResponseFormat: Bool) async throws -> RewriteResponse {
+        let body = ChatRequest(
+            model: model,
+            messages: [.init(role: "user", content: prompt)],
+            temperature: 0.2,
+            responseFormat: includeResponseFormat ? .init(type: "json_object") : nil
+        )
+        let endpoint = baseURL.path.hasSuffix("/chat/completions")
+            ? baseURL
+            : baseURL.appendingPathComponent("chat/completions")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(body)
+        request.timeoutInterval = 30
+
+        // Source: https://developer.apple.com/documentation/foundation/urlsession/data(for:)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 400 && includeResponseFormat {
+            return try await perform(prompt: prompt, includeResponseFormat: false)
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let provider = try? JSONDecoder().decode(ProviderErrorEnvelope.self, from: data).error.message
+            throw RewriteServiceError.provider(provider ?? "HTTP \(http.statusCode)")
+        }
+        let envelope = try JSONDecoder().decode(ChatResponse.self, from: data)
+        guard let content = envelope.choices.first?.message.content, let output = decodeOutput(content) else {
+            throw RewriteServiceError.malformedOutput
+        }
+        return output
+    }
+
+    private func decodeOutput(_ content: String) -> RewriteResponse? {
+        if let data = content.data(using: .utf8),
+           let output = try? JSONDecoder().decode(RewriteResponse.self, from: data) { return output }
+        guard let start = content.firstIndex(of: "{"), let end = content.lastIndex(of: "}"), start <= end,
+              let data = String(content[start...end]).data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(RewriteResponse.self, from: data)
+    }
+}
+
+struct ReviewSchedulerService {
+    let baseURL: URL?
+
+    func schedule(_ capsule: ScenarioCapsule, rating: Int) async -> CapsuleReviewState {
+        guard let baseURL else { return fallback(capsule.review, rating: rating) }
+        let endpoint = baseURL.path.hasSuffix("/v1") ? baseURL.appendingPathComponent("review/schedule") : baseURL.appendingPathComponent("v1/review/schedule")
+        var body: [String: Any] = ["rating": rating, "reviewCount": capsule.review.reviewCount]
+        if let cardJSON = capsule.review.cardJSON,
+           let data = cardJSON.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) { body["cardJson"] = object }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 20
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let dueText = object["due"] as? String,
+              let due = ISO8601DateFormatter().date(from: dueText) else {
+            return fallback(capsule.review, rating: rating)
+        }
+        let cardText = (object["cardJson"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) }
+        return .init(due: due, reviewCount: capsule.review.reviewCount + 1, lastRating: rating, cardJSON: cardText)
+    }
+
+    private func fallback(_ state: CapsuleReviewState, rating: Int) -> CapsuleReviewState {
+        let base = [1, 2, 4, 7][min(4, max(1, rating)) - 1]
+        let multiplier = 1 << min(4, state.reviewCount)
+        return .init(due: Calendar.current.date(byAdding: .day, value: base * multiplier, to: Date()) ?? Date().addingTimeInterval(86_400), reviewCount: state.reviewCount + 1, lastRating: rating, cardJSON: state.cardJSON)
+    }
+}
+
+private struct ChatRequest: Encodable {
+    struct Message: Encodable { let role: String; let content: String }
+    struct ResponseFormat: Encodable { let type: String }
+    let model: String
+    let messages: [Message]
+    let temperature: Double
+    let responseFormat: ResponseFormat?
+    enum CodingKeys: String, CodingKey { case model, messages, temperature; case responseFormat = "response_format" }
+}
+
+private struct ChatResponse: Decodable {
+    struct Choice: Decodable { struct Message: Decodable { let content: String }; let message: Message }
+    let choices: [Choice]
+}
+
+private struct ProviderErrorEnvelope: Decodable {
+    struct ProviderError: Decodable { let message: String }
+    let error: ProviderError
+}

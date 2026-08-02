@@ -1,0 +1,23 @@
+{
+  "skill": "route-coach-intent",
+  "cases": [
+    {
+      "id": "positive-1",
+      "shouldTrigger": true,
+      "prompt": "用户说“我不知道怎么劝爸爸戒烟”",
+      "expected": "scenario_coaching"
+    },
+    {
+      "id": "negative-1",
+      "shouldTrigger": false,
+      "prompt": "今天天气怎么样？",
+      "expected": "not_applicable"
+    },
+    {
+      "id": "boundary-1",
+      "shouldTrigger": true,
+      "prompt": "边界检查：Do not ask the user to choose a product mode. Do not route a suggested-action click as a new unrelated scene.",
+      "expected": "warning_or_safe_result"
+    }
+  ]
+}

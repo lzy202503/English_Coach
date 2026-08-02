@@ -1,0 +1,23 @@
+{
+  "skill": "coach-english-pragmatics",
+  "cases": [
+    {
+      "id": "positive-1",
+      "shouldTrigger": true,
+      "prompt": "如何礼貌地反对老板的计划",
+      "expected": "pragmatics_coaching"
+    },
+    {
+      "id": "negative-1",
+      "shouldTrigger": false,
+      "prompt": "今天天气怎么样？",
+      "expected": "not_applicable"
+    },
+    {
+      "id": "boundary-1",
+      "shouldTrigger": true,
+      "prompt": "边界检查：Do not stereotype cultures. Do not give general relationship advice unrelated to learning English.",
+      "expected": "warning_or_safe_result"
+    }
+  ]
+}

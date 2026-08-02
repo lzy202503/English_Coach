@@ -1,0 +1,101 @@
+import json
+import os
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+SERVER = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVER))
+
+from coach_contract import ContractError, validate_response
+from review_scheduler import schedule
+from skill_runtime import REGISTRY, SKILL_NAMES, coach, detect_intent, grade
+
+
+class SkillRuntimeTests(unittest.TestCase):
+    def test_all_skills_load(self):
+        self.assertEqual(set(SKILL_NAMES), set(REGISTRY))
+        self.assertEqual(14, len(REGISTRY))
+
+    def test_routes_scene_without_mode_switch(self):
+        intent, confidence = detect_intent("我不知道怎么劝爸爸戒烟", [], None)
+        self.assertEqual("scenario", intent)
+        self.assertGreater(confidence, 0.8)
+
+    def test_routes_mixed_language_polish(self):
+        response = coach({"text": "我想跟 manager 说 deadline 太赶，但不想 sound like I’m complaining"}, force_mock=True)
+        names = {item["name"] for item in response["skillTrace"]}
+        self.assertIn("understand-mixed-language", names)
+        self.assertIn("coach-english-pragmatics", names)
+
+    def test_mock_contract_and_capsule(self):
+        response = coach({"text": "我不知道怎么劝爸爸戒烟"}, force_mock=True)
+        self.assertEqual(2, response["contractVersion"])
+        self.assertTrue(response["capsuleProposal"]["requiresConfirmation"])
+        self.assertTrue(grade("我不知道怎么劝爸爸戒烟", response)["passed"])
+
+    def test_contract_rejects_lost_number(self):
+        response = coach({"text": "告诉他我周五交付"}, force_mock=True)
+        response["originalText"] = "预算是1200元"
+        with self.assertRaises(ContractError):
+            validate_response(response, "预算是1200元")
+
+    def test_review_scheduler_has_due_date(self):
+        result = schedule({"rating": 3, "reviewCount": 1})
+        self.assertIn(result["algorithm"], {"FSRS", "fixed-interval-fallback"})
+        self.assertIn("due", result)
+
+    def test_real_provider_path_retries_without_response_format(self):
+        source = "我明天可能会迟到"
+        provider_result = coach({"text": source}, force_mock=True)
+        calls = []
+
+        class ProviderHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length))
+                calls.append(payload)
+                if "response_format" in payload:
+                    self.send_response(400)
+                    self.end_headers()
+                    return
+                data = json.dumps({
+                    "choices": [{"message": {"content": json.dumps(provider_result, ensure_ascii=False)}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 20},
+                }, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_):
+                return
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), ProviderHandler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        env = {
+            "LLM_API_KEY": "test-key",
+            "LLM_MODEL": "compatible-test-model",
+            "LLM_BASE_URL": f"http://127.0.0.1:{httpd.server_port}/v1",
+        }
+        try:
+            with patch.dict(os.environ, env, clear=False):
+                result = coach({"text": source}, force_mock=False)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=2)
+        self.assertEqual(2, len(calls))
+        self.assertIn("response_format", calls[0])
+        self.assertNotIn("response_format", calls[1])
+        self.assertEqual("compatible-test-model", result["metrics"]["model"])
+        self.assertEqual(10, result["metrics"]["inputTokens"])
+
+
+if __name__ == "__main__":
+    unittest.main()

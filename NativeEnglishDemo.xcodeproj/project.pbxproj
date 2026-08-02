@@ -1,0 +1,93 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A00100000000000000000001 /* NativeEnglishDemoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000001 /* NativeEnglishDemoApp.swift */; };
+		A00100000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000002 /* ContentView.swift */; };
+		A00100000000000000000003 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000003 /* Models.swift */; };
+		A00100000000000000000004 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000004 /* SpeechRecognizer.swift */; };
+		A00100000000000000000005 /* RewriteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000005 /* RewriteService.swift */; };
+		A00100000000000000000006 /* SpeechPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000006 /* SpeechPlayer.swift */; };
+		A00100000000000000000007 /* ModelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000009 /* ModelConfiguration.swift */; };
+		A00100000000000000000008 /* ModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000010 /* ModelSettingsView.swift */; };
+		A00100000000000000000009 /* ConversationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000011 /* ConversationViewModel.swift */; };
+		A00100000000000000000010 /* EvaluationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000012 /* EvaluationStore.swift */; };
+		A00100000000000000000011 /* EvaluationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000013 /* EvaluationView.swift */; };
+		A00100000000000000000012 /* AutomatedEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000014 /* AutomatedEvaluation.swift */; };
+		A00100000000000000000013 /* AutomatedEvaluationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000015 /* AutomatedEvaluationView.swift */; };
+		A00100000000000000000014 /* test_cases_v1.0.json in Resources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000016 /* test_cases_v1.0.json */; };
+		A00100000000000000000015 /* ManualEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000017 /* ManualEvaluation.swift */; };
+		A00100000000000000000016 /* ManualEvaluationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000018 /* ManualEvaluationView.swift */; };
+		A00100000000000000000017 /* CapsuleStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000019 /* CapsuleStore.swift */; };
+		A00100000000000000000018 /* CapsuleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000020 /* CapsuleViews.swift */; };
+		A00100000000000000000019 /* test_cases_v2.0_supplement.json in Resources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000021 /* test_cases_v2.0_supplement.json */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		B00100000000000000000001 /* NativeEnglishDemoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeEnglishDemoApp.swift; sourceTree = "<group>"; };
+		B00100000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B00100000000000000000003 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		B00100000000000000000004 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
+		B00100000000000000000005 /* RewriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteService.swift; sourceTree = "<group>"; };
+		B00100000000000000000006 /* SpeechPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechPlayer.swift; sourceTree = "<group>"; };
+		B00100000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00100000000000000000008 /* NativeEnglishDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NativeEnglishDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00100000000000000000009 /* ModelConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfiguration.swift; sourceTree = "<group>"; };
+		B00100000000000000000010 /* ModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettingsView.swift; sourceTree = "<group>"; };
+		B00100000000000000000011 /* ConversationViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationViewModel.swift; sourceTree = "<group>"; };
+		B00100000000000000000012 /* EvaluationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvaluationStore.swift; sourceTree = "<group>"; };
+		B00100000000000000000013 /* EvaluationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvaluationView.swift; sourceTree = "<group>"; };
+		B00100000000000000000014 /* AutomatedEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomatedEvaluation.swift; sourceTree = "<group>"; };
+		B00100000000000000000015 /* AutomatedEvaluationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomatedEvaluationView.swift; sourceTree = "<group>"; };
+		B00100000000000000000016 /* test_cases_v1.0.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../test-data/test_cases_v1.0.json; sourceTree = "<group>"; };
+		B00100000000000000000017 /* ManualEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEvaluation.swift; sourceTree = "<group>"; };
+		B00100000000000000000018 /* ManualEvaluationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEvaluationView.swift; sourceTree = "<group>"; };
+		B00100000000000000000019 /* CapsuleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleStore.swift; sourceTree = "<group>"; };
+		B00100000000000000000020 /* CapsuleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleViews.swift; sourceTree = "<group>"; };
+		B00100000000000000000021 /* test_cases_v2.0_supplement.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../test-data/test_cases_v2.0_supplement.json; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C00100000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D00100000000000000000001 = {isa = PBXGroup; children = (D00100000000000000000002 /* NativeEnglishDemo */, D00100000000000000000003 /* Products */); sourceTree = "<group>"; };
+		D00100000000000000000002 /* NativeEnglishDemo */ = {isa = PBXGroup; children = (B00100000000000000000001, B00100000000000000000002, B00100000000000000000003, B00100000000000000000019, B00100000000000000000020, B00100000000000000000004, B00100000000000000000005, B00100000000000000000006, B00100000000000000000009, B00100000000000000000010, B00100000000000000000011, B00100000000000000000012, B00100000000000000000013, B00100000000000000000014, B00100000000000000000015, B00100000000000000000017, B00100000000000000000018, B00100000000000000000016, B00100000000000000000021, B00100000000000000000007); path = NativeEnglishDemo; sourceTree = "<group>"; };
+		D00100000000000000000003 /* Products */ = {isa = PBXGroup; children = (B00100000000000000000008 /* NativeEnglishDemo.app */); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E00100000000000000000001 /* NativeEnglishDemo */ = {isa = PBXNativeTarget; buildConfigurationList = F00100000000000000000002; buildPhases = (C00100000000000000000003 /* Sources */, C00100000000000000000001 /* Frameworks */, C00100000000000000000002 /* Resources */); buildRules = (); dependencies = (); name = NativeEnglishDemo; productName = NativeEnglishDemo; productReference = B00100000000000000000008; productType = "com.apple.product-type.application"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E00100000000000000000002 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {E00100000000000000000001 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = F00100000000000000000001; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = D00100000000000000000001; productRefGroup = D00100000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (E00100000000000000000001); };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C00100000000000000000002 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00100000000000000000014, A00100000000000000000019); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C00100000000000000000003 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00100000000000000000001, A00100000000000000000002, A00100000000000000000003, A00100000000000000000017, A00100000000000000000018, A00100000000000000000004, A00100000000000000000005, A00100000000000000000006, A00100000000000000000007, A00100000000000000000008, A00100000000000000000009, A00100000000000000000010, A00100000000000000000011, A00100000000000000000012, A00100000000000000000013, A00100000000000000000015, A00100000000000000000016); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		F00100000000000000000011 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; COPY_PHASE_STRIP = NO; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; GCC_C_LANGUAGE_STANDARD = gnu17; GCC_OPTIMIZATION_LEVEL = 0; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		F00100000000000000000012 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; COPY_PHASE_STRIP = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; ENABLE_NS_ASSERTIONS = NO; GCC_C_LANGUAGE_STANDARD = gnu17; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+		F00100000000000000000013 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 5; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = NativeEnglishDemo/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; MARKETING_VERSION = 2.1; PRODUCT_BUNDLE_IDENTIFIER = com.example.NativeEnglishDemo; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		F00100000000000000000014 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 5; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = NativeEnglishDemo/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; MARKETING_VERSION = 2.1; PRODUCT_BUNDLE_IDENTIFIER = com.example.NativeEnglishDemo; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F00100000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (F00100000000000000000011, F00100000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		F00100000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (F00100000000000000000013, F00100000000000000000014); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = E00100000000000000000002 /* Project object */;
+}

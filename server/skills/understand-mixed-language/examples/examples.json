@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "我想跟 manager 说 deadline 太赶，但不想 sound like I’m complaining",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "mixed_language_frame"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]

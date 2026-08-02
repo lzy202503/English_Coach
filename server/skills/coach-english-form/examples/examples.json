@@ -1,0 +1,15 @@
+[
+  {
+    "input": {
+      "text": "I very like this idea",
+      "context": {}
+    },
+    "output": {
+      "result": {
+        "kind": "form_coaching"
+      },
+      "confidence": 0.9,
+      "warnings": []
+    }
+  }
+]
