@@ -22,6 +22,32 @@ struct CapsuleReviewState: Codable {
     var cardJSON: String?
 }
 
+enum CapabilityStage: String, Codable, CaseIterable {
+    case captured, recalled, responded, transferred, usedInRealLife
+
+    var label: String {
+        switch self { case .captured: return "已捕获"; case .recalled: return "能回忆"; case .responded: return "能应对"; case .transferred: return "能迁移"; case .usedInRealLife: return "已实用" }
+    }
+    var nextAction: String {
+        switch self {
+        case .captured: return "主动回忆一句"
+        case .recalled: return "三轮变式应答"
+        case .responded: return "单变量迁移"
+        case .transferred: return "记录真实使用"
+        case .usedInRealLife: return "巩固薄弱点"
+        }
+    }
+}
+
+struct LearningEvidence: Codable, Identifiable {
+    let id: UUID
+    let activity: String
+    let passed: Bool
+    let summary: String
+    let createdAt: Date
+    let variation: String?
+}
+
 struct ScenarioCapsule: Codable, Identifiable {
     let id: UUID
     var title: String
@@ -39,8 +65,13 @@ struct ScenarioCapsule: Codable, Identifiable {
     var mastery: Int
     var rehearsalCount: Int
     var review: CapsuleReviewState
+    var capabilityStage: CapabilityStage?
+    var evidence: [LearningEvidence]?
+    var successfulRehearsalTurns: Int?
 
     var summaryForRequest: CapsuleSummary { .init(id: id, title: title, summary: summary, expressions: expressions) }
+    var effectiveStage: CapabilityStage { capabilityStage ?? .captured }
+    var nextAction: String { effectiveStage.nextAction }
 }
 
 @MainActor
@@ -83,7 +114,8 @@ final class CapsuleStore: ObservableObject {
             relationship: proposal.relationship, goal: proposal.goal, expressions: proposal.expressions,
             learningPoints: proposal.learningPoints, strategy: proposal.strategy, tags: proposal.tags,
             sourceText: sourceText, createdAt: Date(), updatedAt: Date(), mastery: 0,
-            rehearsalCount: 0, review: .init()
+            rehearsalCount: 0, review: .init(), capabilityStage: .captured,
+            evidence: [], successfulRehearsalTurns: 0
         )
         capsules.insert(value, at: 0); persist(); return value
     }
@@ -99,9 +131,27 @@ final class CapsuleStore: ObservableObject {
     func updateReview(_ id: UUID, state: CapsuleReviewState) {
         guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
         capsules[index].review = state
-        let delta = state.lastRating.map { [ -10, 4, 10, 15 ][$0 - 1] } ?? 0
-        capsules[index].mastery = min(100, max(0, capsules[index].mastery + delta))
         capsules[index].updatedAt = Date(); persist()
+    }
+
+    func recordEvidence(_ id: UUID, activity: String, passed: Bool, summary: String, variation: String? = nil) {
+        guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
+        let current = capsules[index]
+        let turns = (current.successfulRehearsalTurns ?? 0) + (["rehearsalTurn", "rehearsal"].contains(activity) && passed ? 1 : 0)
+        var stage = current.effectiveStage
+        if passed {
+            if activity == "realWorldUse" { stage = .usedInRealLife }
+            else if activity == "transfer", stage.rawOrder >= CapabilityStage.responded.rawOrder { stage = .transferred }
+            else if activity == "rehearsal", variation != nil { stage = .responded }
+            else if activity == "recall" { stage = maxStage(stage, .recalled) }
+        }
+        var evidence = current.evidence ?? []
+        evidence.append(.init(id: UUID(), activity: activity, passed: passed, summary: summary, createdAt: Date(), variation: variation))
+        capsules[index].capabilityStage = stage
+        capsules[index].evidence = Array(evidence.suffix(50))
+        capsules[index].successfulRehearsalTurns = turns
+        capsules[index].updatedAt = Date()
+        persist()
     }
 
     func dueCapsules(at date: Date = Date()) -> [ScenarioCapsule] { capsules.filter { $0.review.due <= date } }
@@ -117,7 +167,7 @@ final class CapsuleStore: ObservableObject {
 
     func exportURL() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("scenario-capsules.json")
-        try encoder.encode(Envelope(schemaVersion: 2, profile: profile, capsules: capsules)).write(to: url, options: .atomic)
+        try encoder.encode(Envelope(schemaVersion: 3, profile: profile, capsules: capsules)).write(to: url, options: .atomic)
         return url
     }
 
@@ -127,7 +177,15 @@ final class CapsuleStore: ObservableObject {
     }
 
     private func persist() {
-        guard let data = try? encoder.encode(Envelope(schemaVersion: 2, profile: profile, capsules: capsules)) else { return }
+        guard let data = try? encoder.encode(Envelope(schemaVersion: 3, profile: profile, capsules: capsules)) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
+}
+
+private extension CapabilityStage {
+    var rawOrder: Int { CapabilityStage.allCases.firstIndex(of: self) ?? 0 }
+}
+
+private func maxStage(_ lhs: CapabilityStage, _ rhs: CapabilityStage) -> CapabilityStage {
+    lhs.rawOrder >= rhs.rawOrder ? lhs : rhs
 }

@@ -1,4 +1,4 @@
-# AI 情境英语教练 v2.1
+# AI 情境英语教练 v2.2
 
 帮助中文母语学习者在真实场景中，把英语说准确、说得体、说得出来。
 
@@ -13,8 +13,10 @@
 - 自动识别表达、润色、教学、澄清、场景推荐、实战演练和复习意图。
 - 中文教练解释 + 英文目标表达，具体讲解搭配、句式、语气和文化效果；回答后自动朗读英文重点。
 - 场景胶囊本地优先保存；用户确认后才写入，同名场景会合并生长。
-- 胶囊既是沟通手册，也是模拟对话入口；复习中心支持四档评分、FSRS 排期和离线降级。
-- 14 个可校验运行时 Skill 管控路由、混输理解、意义保持、语用、教学、演练、隐私和评测。
+- 胶囊既是“马上要用”的沟通手册，也是“我想练会”的能力闭环：主动回忆、三轮变式应答、迁移和现实使用。
+- 删除无证据的掌握百分比和四档自评；能力状态只由可追溯的学习行为推进，复习排期自动生成。
+- 场景回答优先给可直接使用的英语，并比较温和、协作、坚定版本的词组和句式差异，避免退化成泛泛的“语文/沟通教练”。
+- 15 个可校验运行时 Skill 管控路由、混输理解、意义保持、语用、教学、学习证据、演练、隐私和评测。
 - App 内自动测评和人工测试：152 条用例，76 条自动文字 + 76 条语音/系统；结果与耗时自动保存并导出 CSV/JSON。
 - Mock、Skill 后端、OpenAI-compatible 开发直连三种运行方式。
 
@@ -24,7 +26,7 @@
 flowchart TB
     I["iPhone：SwiftUI + Apple Speech + AVSpeechSynthesizer"]
     A["Android：Compose + SpeechRecognizer + TextToSpeech"]
-    S["共享 Skill API：14 Skills + coach-v2 契约 + FSRS"]
+    S["共享 Skill API：15 Skills + coach-v2 契约 + FSRS"]
     L["OpenAI-compatible LLM"]
     K1["iOS 本地胶囊/评测/Keychain"]
     K2["Android 本地胶囊/评测/Keystore"]
@@ -43,7 +45,7 @@ flowchart TB
 |---|---|
 | `NativeEnglishDemo.xcodeproj` / `NativeEnglishDemo/` | iOS 工程与 Swift 源码 |
 | `android/` | Android Studio 工程与 Kotlin 源码 |
-| `server/` | 零 Web 框架 Skill API、14 个 Skill、FSRS、契约和测试 |
+| `server/` | 零 Web 框架 Skill API、15 个 Skill、FSRS、契约和测试 |
 | `test-data/` | v1 回归集与 v2 补充集，共 152 条 |
 | `SKILLS_GUIDE.md` | 每个运行时 Skill 的职责和维护方法 |
 | `TESTING_GUIDE.md` | 指标、用例逻辑、覆盖比例、执行与导出 |
@@ -83,7 +85,7 @@ $env:LLM_API_KEY="你的密钥"
 4. App 中进入“我的 → 模型配置”，选择“Skill 后端”。
 5. 模拟器 URL 填 `http://10.0.2.2:8787`；真机填电脑局域网地址，例如 `http://192.168.1.10:8787`。真机的 HTTP 地址默认会被安全策略拒绝，建议用 HTTPS 反向代理；本地开发白名单仅包含模拟器/本机地址。
 
-已构建并复制可分享的调试 APK：`dist/AIContextCoach-v2.1.0-debug.apk`，校验值见 `dist/SHA256SUMS.txt`。详细说明见 `ANDROID_README.md`。
+调试 APK 由 `android/app/build/outputs/apk/debug/app-debug.apk` 生成；发布前可复制为版本化文件并更新校验值。详细说明见 `ANDROID_README.md`。
 
 ## iOS 运行
 
@@ -118,7 +120,7 @@ cd android
 gradlew.bat :app:assembleDebug --offline --no-daemon
 ```
 
-当前已验证：9 项后端测试通过（含真实供应商协议路径与`response_format`兼容降级）；14 个 Skill 全部通过包校验；Android `assembleDebug` 成功；152 条测试数据可解析且两端均已接入。尚未执行外部真实 LLM 质量跑批、iOS Xcode 编译和双平台真机语音矩阵。
+当前已验证：11 项后端测试通过（含学习证据、真实供应商协议路径与`response_format`兼容降级）；15 个 Skill 全部通过包校验；Android `assembleDebug` 成功并安装到API35模拟器，默认识别服务进入`onStartOfSpeech`；152 条测试数据可解析且两端均已接入。尚未执行外部真实 LLM 质量跑批、iOS Xcode 编译和双平台真机语音矩阵，不能把Mock结果描述为模型质量结论。
 
 ## 隐私与限制
 

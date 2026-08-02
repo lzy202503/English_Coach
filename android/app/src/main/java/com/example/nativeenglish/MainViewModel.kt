@@ -44,6 +44,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var selectedCapsule by mutableStateOf<ScenarioCapsule?>(null)
     var pendingProposal by mutableStateOf<Pair<String, CapsuleProposal>?>(null)
     var rehearsal by mutableStateOf<RehearsalUpdate?>(null)
+    var learningPrompt by mutableStateOf<String?>(null)
+    private var learningCapsuleId: String? = null
+    private var learningActivity: String? = null
     var pendingManual by mutableStateOf<Pair<TestCase, RewriteResponse?>?>(null)
     var lastManualSeconds by mutableStateOf(0.0)
     private var lastManualLlmSeconds=0.0
@@ -67,7 +70,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (isRecording) {
             pendingSpeechSeconds = (System.nanoTime() - recordingStarted) / 1e9
             finalizationStarted = System.nanoTime(); speech.stop()
-        } else { draft = ""; pendingSpeechSeconds = 0.0; pendingFinalizationSeconds = 0.0; recordingStarted = System.nanoTime(); speech.start() }
+        } else {
+            // Keep the editable draft until recognition actually returns text. A missing
+            // language pack or transient recognizer error must never erase the user's work.
+            pendingSpeechSeconds = 0.0
+            pendingFinalizationSeconds = 0.0
+            recordingStarted = System.nanoTime()
+            speech.start()
+        }
     }
 
     fun send(text: String = draft) {
@@ -82,6 +92,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val llm = (System.nanoTime() - start) / 1e9
                 messages += ConversationMessage(user = false, text = response.coachReplyChinese, response = response)
                 rehearsal = response.rehearsalUpdate
+                response.rehearsalUpdate?.passed?.let { passed ->
+                    val capsuleId = learningCapsuleId
+                    val activity = learningActivity
+                    if (capsuleId != null && activity != null) {
+                        val evidenceActivity = if (activity == "rehearsal" && response.rehearsalUpdate.completed) "rehearsal" else if (activity == "rehearsal") "rehearsalTurn" else activity
+                        knowledge.recordEvidence(capsuleId, evidenceActivity, passed,
+                            response.rehearsalUpdate.debrief ?: if (passed) "完成本次学习任务" else "需要再试一次",
+                            response.rehearsalUpdate.variation)
+                        selectedCapsule = knowledge.capsules.firstOrNull { it.id == capsuleId }
+                        val updated = selectedCapsule
+                        if (updated != null && (response.rehearsalUpdate.completed || !passed)) {
+                            viewModelScope.launch {
+                                val review = withContext(Dispatchers.IO) { service.scheduleReview(updated, if (passed) 4 else 1) }
+                                knowledge.updateReview(capsuleId, review)
+                            }
+                        }
+                    }
+                }
+                if (response.rehearsalUpdate?.completed == true) learningPrompt = null
                 response.capsuleProposal?.let { pendingProposal = clean to it }
                 evaluation.add(EvaluationRecord(transcript=clean,intent=response.intent.name,speechSeconds=speechSeconds,finalizationSeconds=finalization,llmSeconds=llm,totalSeconds=llm+finalization,success=true,error=null,mode=config.mode.title))
                 if (config.automaticPlayback) player.speak(response.spokenSegments)
@@ -125,15 +154,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveManual(test: TestCase,response:RewriteResponse?,asr:Int?,meaning:Int?,naturalness:Int?,explanation:Int?,interaction:Int,passed:Boolean,notes:String){ evaluation.addManual(ManualRecord(test.caseId,test.title,draft,response?.intent?.name,response?.naturalEnglish,response?.coachReplyChinese,asr,meaning,naturalness,explanation,interaction,passed,notes,pendingSpeechSeconds,pendingFinalizationSeconds,lastManualLlmSeconds,lastManualSeconds));pendingManual=null }
     fun shareFile(file: File): File = file
     private fun referenceOverlap(reference:String,actual:String?):Double{if(actual.isNullOrBlank())return 0.0;val split={s:String->s.lowercase().split(Regex("[^a-z0-9]+" )).filter{it.isNotBlank()}.toSet()};val expected=split(reference);return if(expected.isEmpty())1.0 else expected.intersect(split(actual)).size.toDouble()/expected.size}
-    fun clearConversation(){messages.clear();player.stop()}
+    fun clearConversation(){messages.clear();player.stop();rehearsal=null;learningCapsuleId=null;learningActivity=null;learningPrompt=null}
     fun savePendingCapsule(){pendingProposal?.let{(source,proposal)->selectedCapsule=knowledge.save(proposal,source)};pendingProposal=null}
     fun dismissPendingCapsule(){pendingProposal=null}
     fun openCapsule(capsule:ScenarioCapsule){selectedCapsule=capsule;page=AppPage.CAPSULE_DETAIL}
     fun practiceCapsule(capsule:ScenarioCapsule){
-        knowledge.markRehearsed(capsule.id)
-        rehearsal=RehearsalUpdate(true,"guided","AI扮演对话对象",capsule.goal,null,null)
+        learningCapsuleId=capsule.id;learningActivity="rehearsal"
+        rehearsal=RehearsalUpdate(true,"rehearsal","AI扮演对话对象",capsule.goal,null,null,
+            turn=0,variation="对方先不接受",referenceExpression=capsule.expressions.firstOrNull())
         page=AppPage.CHAT
-        send("请和我模拟这个场景：${capsule.title}。我的目标是：${capsule.goal}")
+        send("开始三轮场景演练：${capsule.title}。请直接扮演对方，并在每轮改变一个条件；第三轮结束后再给一个最重要的反馈。")
+    }
+    fun recallCapsule(capsule:ScenarioCapsule, answer:String){
+        val clean=answer.trim();if(clean.isBlank()){error="请先不看答案，输入或说出你记得的表达。";return}
+        learningCapsuleId=capsule.id;learningActivity="recall"
+        rehearsal=RehearsalUpdate(true,"recall","口语教练",capsule.goal,null,null,
+            turn=0,referenceExpression=capsule.expressions.firstOrNull())
+        page=AppPage.CHAT;send(clean)
+    }
+    fun prepareRecall(capsule:ScenarioCapsule){
+        learningCapsuleId=capsule.id;learningActivity="recall"
+        rehearsal=RehearsalUpdate(true,"recall","口语教练",capsule.goal,null,null,
+            turn=0,referenceExpression=capsule.expressions.firstOrNull())
+        learningPrompt="回忆任务：${capsule.goal}。先不看答案，用英文说出一句核心表达。"
+        draft="";messages.clear();page=AppPage.CHAT
+    }
+    fun transferCapsule(capsule:ScenarioCapsule){
+        learningCapsuleId=capsule.id;learningActivity="transfer"
+        rehearsal=RehearsalUpdate(true,"transfer","新场景中的对话对象",capsule.goal,null,null,
+            turn=0,variation="更换关系或沟通渠道",referenceExpression=capsule.expressions.firstOrNull())
+        page=AppPage.CHAT;send("请只改变一个变量，为“${capsule.title}”生成迁移任务。先不要展示参考答案，让我直接回答。")
+    }
+    fun handleSuggestedAction(action:String){
+        val capsule=selectedCapsule
+        when{
+            capsule!=null && action.contains("迁移") -> transferCapsule(capsule)
+            capsule!=null && action.contains("演练") -> practiceCapsule(capsule)
+            else -> send(action)
+        }
+    }
+    fun confirmRealUse(capsule:ScenarioCapsule,note:String){
+        knowledge.recordEvidence(capsule.id,"realWorldUse",true,note.ifBlank{"用户确认已在真实交流中使用"})
+        selectedCapsule=knowledge.capsules.firstOrNull{it.id==capsule.id}
     }
     fun reviewCapsule(capsule:ScenarioCapsule,rating:Int){viewModelScope.launch{val review=withContext(Dispatchers.IO){service.scheduleReview(capsule,rating)};knowledge.updateReview(capsule.id,review);selectedCapsule=knowledge.capsules.firstOrNull{it.id==capsule.id}}}
     fun exportKnowledge():File=File(getApplication<Application>().cacheDir,"exports").apply{mkdirs()}.resolve("scenario-capsules.json").apply{writeText(knowledge.exportJson())}

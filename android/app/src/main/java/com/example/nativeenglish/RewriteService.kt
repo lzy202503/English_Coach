@@ -13,9 +13,9 @@ class RewriteService(private val config: ConfigurationStore) {
         rehearsal: RehearsalUpdate? = null
     ): RewriteResponse {
         config.validationError()?.let { error(it) }
-        if (config.mode == ModelMode.MOCK) return mock(transcript)
+        if (config.mode == ModelMode.MOCK) return mock(transcript, rehearsal)
         return if (config.mode == ModelMode.BACKEND) backend(transcript, history, tone, profile, capsules, rehearsal)
-        else direct(transcript, history, tone, profile)
+        else direct(transcript, history, tone, profile, rehearsal)
     }
 
     suspend fun scheduleReview(capsule: ScenarioCapsule, rating: Int): ReviewState {
@@ -35,19 +35,40 @@ class RewriteService(private val config: ConfigurationStore) {
         return ReviewState(java.time.Instant.now().plusSeconds(days * 86_400).toString(), review.reviewCount + 1, rating, review.cardJson)
     }
 
-    private suspend fun mock(source: String): RewriteResponse {
+    private suspend fun mock(source: String, rehearsal: RehearsalUpdate?): RewriteResponse {
         delay(450)
+        if (rehearsal?.active == true) {
+            val isSetup = rehearsal.turn == 0 && listOf("开始三轮", "生成迁移任务").any(source::contains)
+            val passed = if (isSetup) null else Regex("[A-Za-z]+").findAll(source).count() >= 4
+            val nextTurn = if (passed == true) (rehearsal.turn + 1).coerceAtMost(3) else rehearsal.turn
+            val completed = passed == true && (rehearsal.stage != "rehearsal" || nextTurn >= 3)
+            val variations = listOf("对方先不接受", "对方误解了你的意思", "对方提出新的条件")
+            val variation = if (rehearsal.stage == "recall") null else variations[nextTurn.coerceAtMost(2)]
+            val update = rehearsal.copy(active=!completed, aiTurn=if(completed || rehearsal.stage=="recall") null else "I know you’re worried, but I’ve tried before and it didn’t work.",
+                debrief=if(isSetup) null else if(passed==true) "核心意图和语气可用。" else "请用一句完整英文再表达一次。",
+                turn=nextTurn,passed=passed,completed=completed,variation=variation)
+            return RewriteResponse(CoachIntent.practice,
+                if(isSetup) "我会连续改变一个条件。先直接回应对方，三轮结束后再集中反馈。" else if(passed==true) "你表达了核心意图，而且语气可以用于这个场景。" else "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。",
+                source,null,null,emptyList(),emptyList(),emptyList(),false,
+                if(completed) listOf("练习迁移") else listOf("继续回应"),2,.98,rehearsalUpdate=update,
+                skillTrace=listOf(SkillTrace("assess-learner-performance","local-mock","applied")),
+                metrics=ResponseMetrics(0,450,"mock",null,null),warnings=listOf("这是 Mock 返回，仅验证学习链路。"))
+        }
         val scenario = listOf("怎么", "如何", "劝", "拒绝", "老板", "客户").any(source::contains)
-        val natural = if (scenario) "I understand your concern, and I’d like to find an option that works for both of us."
+        val smoking = scenario && listOf("烟", "smok").any { source.contains(it, true) }
+        val natural = if (smoking) "Dad, I’m really worried about your health. Would you consider quitting smoking?"
+        else if (scenario) "I understand your concern, and I’d like to find an option that works for both of us."
         else "I might be a little late tomorrow, so please go ahead without me."
-        val proposal = if (scenario) CapsuleProposal("兼顾双方的沟通", "先认可对方，再提出共同寻找方案。", "真实沟通", "根据用户描述", "得体表达诉求", listOf(natural), listOf("I understand your concern", "works for both of us"), "认可 → 诉求 → 共同方案", listOf("沟通", "协商"), true) else null
-        return RewriteResponse(if (scenario) CoachIntent.scenario else CoachIntent.express, if (scenario) "这个场景需要兼顾表达内容和双方关系，可以先认可对方，再提出诉求。" else "可以这样自然地表达：", source,
-            natural, "Could we look at another option together?",
-            listOf(NaturalnessPoint("works for both of us", "强调共同解决问题，比单方面要求更得体。")),
+        val expressions = if(smoking) listOf(natural,"Dad, I care about you a lot. Would you be open to getting some help to quit?","Dad, please stop smoking. I’m seriously worried about your health.") else listOf(natural)
+        val proposal = if (scenario) CapsuleProposal(if(smoking)"温和劝爸爸戒烟" else "兼顾双方的沟通", if(smoking)"用关心开场，并根据需要选择温和或坚定的戒烟请求。" else "先认可对方，再提出共同寻找方案。", "真实沟通", if(smoking)"成年子女与父亲" else "根据用户描述", if(smoking)"温和劝说并保持尊重" else "得体表达诉求", expressions, if(smoking) listOf("Would you consider…? 表示温和请求","quit smoking 是戒烟；smoke less 是少抽","be open to… 给对方回应空间") else listOf("I understand your concern", "works for both of us"), if(smoking)"关心 → 明确顾虑 → 可商量的请求" else "认可 → 诉求 → 共同方案", listOf("沟通", "协商"), true) else null
+        val points=if(smoking)listOf(NaturalnessPoint("Would you consider…?","把命令改成可商量的请求。"),NaturalnessPoint("quit smoking vs smoke less","quit smoking 是戒烟；smoke less 只是少抽。"),NaturalnessPoint("I’m worried about your health","先说明关心的原因，让请求不像指责。"))else listOf(NaturalnessPoint("works for both of us", "强调共同解决问题，比单方面要求更得体。"))
+        val recommended=if(smoking)listOf(RecommendedExpression(expressions[0],"先关心再请求","温和推荐","Would you consider…? 给对方回应空间。"),RecommendedExpression(expressions[1],"强调支持","更温暖、协作","be open to… 把重点从责备转为支持。"),RecommendedExpression(expressions[2],"明确要求停止","更直接、坚定","please stop 是清楚的直接请求。"))else listOf(RecommendedExpression(natural,"推荐表达","自然、得体","保留原意并照顾关系。"))
+        return RewriteResponse(if (scenario) CoachIntent.scenario else CoachIntent.express, if (smoking) "最推荐先用“I’m worried about your health”表达关心，再用“Would you consider…?”提出请求。下面三个版本分别适合温和、协作和坚定的语气。" else if (scenario) "这个场景需要兼顾表达内容和双方关系，可以先认可对方，再提出诉求。" else "可以这样自然地表达：", source,
+            natural, expressions.getOrNull(1) ?: "Could we look at another option together?", points,
             listOf(natural), listOf(SpokenSegment("en-US", natural)), false,
             listOf("开始实战演练", "保存为场景胶囊"), 2, .93,
             ScenarioFrame("表达诉求", "根据用户描述", "spoken", "自然", if (scenario) "medium" else "low"),
-            listOf(RecommendedExpression(natural, "推荐表达", "自然、得体", "保留原意并照顾关系。")),
+            recommended,
             listOf(LearningPoint("沟通顺序", "先认可，再提出诉求。", natural)), null, proposal,
             listOf(SkillTrace("mock-skill-runtime", "local", "applied")), ResponseMetrics(0, 450, "mock", null, null), listOf("这是 Mock 返回。"))
     }
@@ -57,13 +78,15 @@ class RewriteService(private val config: ConfigurationStore) {
             .put("history", JSONArray(history.map { JSONObject().put("role", it.role).put("content", it.content) }))
             .put("learnerProfile", JSONObject().put("level", profile.level).put("englishVariant", profile.englishVariant).put("explanationLanguage", profile.explanationLanguage))
             .put("relevantCapsules", JSONArray(capsules.take(5).map { JSONObject().put("id", it.id).put("title", it.title).put("summary", it.summary).put("expressions", JSONArray(it.expressions)) }))
-        rehearsal?.let { body.put("rehearsalState", JSONObject().put("active", it.active).put("stage", it.stage).put("role", it.role).put("goal", it.goal)) }
+        rehearsal?.let { body.put("rehearsalState", JSONObject().put("active", it.active).put("stage", it.stage)
+            .put("role", it.role).put("goal", it.goal).put("turn", it.turn)
+            .put("variation", it.variation).put("referenceExpression", it.referenceExpression)) }
         val base = config.baseUrl.trimEnd('/')
         val endpoint = if (base.endsWith("/v1")) "$base/coach" else "$base/v1/coach"
         return RewriteResponse.fromJson(post(endpoint, body, null))
     }
 
-    private fun direct(transcript: String, history: List<ChatTurn>, tone: String, profile: LearnerProfile): RewriteResponse {
+    private fun direct(transcript: String, history: List<ChatTurn>, tone: String, profile: LearnerProfile, rehearsal: RehearsalUpdate?): RewriteResponse {
         val context = history.takeLast(8).joinToString("\n") { "${it.role}: ${it.content}" }.ifBlank { "(none)" }
         val prompt = """
 You are a Chinese-first situational spoken-English coach. The user may mix Chinese and English.
@@ -74,7 +97,12 @@ Return JSON matching contractVersion 2 with every field: contractVersion, intent
 coachReplyChinese, originalText, naturalEnglish, alternative, naturalnessPoints, examples, spokenSegments,
 needsClarification, suggestedActions, scenarioFrame, recommendedExpressions, learningPoints,
 rehearsalUpdate, capsuleProposal, skillTrace, metrics, warnings.
-Profile: ${profile.level}, ${profile.englishVariant}. Tone: $tone. Context: $context. Input: $transcript
+During an active learning state, rehearsalUpdate also returns turn, passed (null for an AI setup command),
+completed, variation, and referenceExpression. Judge only observable learner performance; viewing, copying,
+time spent, and self-rating never count. Give at most one highest-priority correction.
+Profile: ${profile.level}, ${profile.englishVariant}. Tone: $tone. Context: $context.
+Active learning state: ${rehearsal?.let { "activity=${it.stage}, turn=${it.turn}, goal=${it.goal}, variation=${it.variation}, reference=${it.referenceExpression}" } ?: "none"}
+Input: $transcript
 """.trimIndent()
         val body = JSONObject().put("model", config.model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
             .put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))

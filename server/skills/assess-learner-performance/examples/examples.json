@@ -1,0 +1,10 @@
+[
+  {
+    "input": {"activity": "recall", "learnerAnswer": "Dad, I'm worried about your health. Would you consider quitting?", "goal": "温和劝父亲戒烟", "turn": 0},
+    "output": {"passed": true, "completed": true, "turn": 1, "debrief": "你先表达关心，再提出请求，意思和语气都可直接使用。", "aiTurn": null, "variation": null}
+  },
+  {
+    "input": {"activity": "rehearsal", "learnerAnswer": "You must stop now.", "goal": "温和劝父亲戒烟", "turn": 1, "variation": "对方拒绝"},
+    "output": {"passed": false, "completed": false, "turn": 1, "debrief": "意思明确，但命令语气与亲子劝说目标不匹配。可改为：Would you be open to getting some help to quit?", "aiTurn": "I know it's unhealthy, but quitting is too hard.", "variation": "对方拒绝"}
+  }
+]

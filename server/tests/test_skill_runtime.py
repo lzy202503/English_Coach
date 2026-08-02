@@ -18,7 +18,29 @@ from skill_runtime import REGISTRY, SKILL_NAMES, coach, detect_intent, grade
 class SkillRuntimeTests(unittest.TestCase):
     def test_all_skills_load(self):
         self.assertEqual(set(SKILL_NAMES), set(REGISTRY))
-        self.assertEqual(14, len(REGISTRY))
+        self.assertEqual(15, len(REGISTRY))
+
+    def test_capsule_recall_returns_observable_assessment(self) -> None:
+        response = coach({
+            "text": "Dad, I'm worried about your health. Would you consider quitting?",
+            "rehearsalState": {
+                "active": True, "stage": "recall", "role": "coach",
+                "goal": "温和劝父亲戒烟", "turn": 0,
+                "referenceExpression": "Dad, I'm worried about your health. Would you consider quitting?",
+            },
+        }, force_mock=True)
+        update = response["rehearsalUpdate"]
+        self.assertTrue(update["passed"])
+        self.assertTrue(update["completed"])
+        self.assertEqual("recall", update["stage"])
+        self.assertIn("assess-learner-performance", [item["name"] for item in response["skillTrace"]])
+
+    def test_setup_turn_does_not_award_progress(self) -> None:
+        response = coach({
+            "text": "开始三轮场景演练：温和劝父亲戒烟。",
+            "rehearsalState": {"active": True, "stage": "rehearsal", "goal": "温和劝父亲戒烟", "turn": 0},
+        }, force_mock=True)
+        self.assertIsNone(response["rehearsalUpdate"]["passed"])
 
     def test_routes_scene_without_mode_switch(self):
         intent, confidence = detect_intent("我不知道怎么劝爸爸戒烟", [], None)
@@ -36,6 +58,8 @@ class SkillRuntimeTests(unittest.TestCase):
         self.assertEqual(2, response["contractVersion"])
         self.assertTrue(response["capsuleProposal"]["requiresConfirmation"])
         self.assertTrue(grade("我不知道怎么劝爸爸戒烟", response)["passed"])
+        self.assertEqual(3, len(response["recommendedExpressions"]))
+        self.assertIn("quit smoking vs smoke less", [item["part"] for item in response["naturalnessPoints"]])
 
     def test_contract_rejects_lost_number(self):
         response = coach({"text": "告诉他我周五交付"}, force_mock=True)

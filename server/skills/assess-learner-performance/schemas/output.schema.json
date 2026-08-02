@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["passed", "completed", "turn", "debrief", "aiTurn", "variation"],
+  "properties": {
+    "passed": {"type": "boolean"},
+    "completed": {"type": "boolean"},
+    "turn": {"type": "integer", "minimum": 0, "maximum": 3},
+    "debrief": {"type": "string"},
+    "aiTurn": {"type": ["string", "null"]},
+    "variation": {"type": ["string", "null"]}
+  },
+  "additionalProperties": false
+}

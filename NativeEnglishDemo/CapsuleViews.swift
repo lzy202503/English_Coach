@@ -3,6 +3,8 @@ import SwiftUI
 struct CapsuleListView: View {
     @ObservedObject var store: CapsuleStore
     let practice: (ScenarioCapsule) -> Void
+    let transfer: (ScenarioCapsule) -> Void
+    let speak: (String) -> Void
     @State private var query = ""
 
     private var filtered: [ScenarioCapsule] {
@@ -19,13 +21,13 @@ struct CapsuleListView: View {
                     ContentUnavailableCapsules(searching: !query.isEmpty)
                 } else {
                     List(filtered) { capsule in
-                        NavigationLink { CapsuleDetailView(store: store, capsuleID: capsule.id, practice: practice) } label: {
+                        NavigationLink { CapsuleDetailView(store: store, capsuleID: capsule.id, practice: practice, transfer: transfer, speak: speak) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "person.2.wave.2.fill").foregroundStyle(.blue).frame(width: 42, height: 42).background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(capsule.title).font(.headline)
                                     Text(capsule.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                                    Text("掌握 \(capsule.mastery)% · 演练 \(capsule.rehearsalCount) 次").font(.caption).foregroundStyle(.blue)
+                                    Text("\(capsule.effectiveStage.label) · 下一步：\(capsule.nextAction)").font(.caption).foregroundStyle(.blue).lineLimit(2)
                                 }
                             }.padding(.vertical, 4)
                         }
@@ -53,8 +55,12 @@ private struct CapsuleDetailView: View {
     @ObservedObject var store: CapsuleStore
     let capsuleID: UUID
     let practice: (ScenarioCapsule) -> Void
+    let transfer: (ScenarioCapsule) -> Void
+    let speak: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var deleting = false
+    @State private var recordingUse = false
+    @State private var useNote = ""
 
     private var capsule: ScenarioCapsule? { store.capsules.first { $0.id == capsuleID } }
 
@@ -63,10 +69,25 @@ private struct CapsuleDetailView: View {
             if let capsule {
                 VStack(spacing: 14) {
                     ManualCard("场景目标") { Text(capsule.summary); InfoRow("关系", capsule.relationship); InfoRow("目标", capsule.goal); InfoRow("策略", capsule.strategy) }
-                    ManualCard("推荐表达") { ForEach(capsule.expressions, id: \.self) { Text($0).font(.title3.weight(.semibold)).foregroundStyle(.blue).textSelection(.enabled) } }
+                    ManualCard("马上要用") {
+                        Text("先选一句能直接说出口的表达。").font(.caption).foregroundStyle(.secondary)
+                        ForEach(Array(capsule.expressions.prefix(3).enumerated()), id: \.offset) { index, expression in
+                            Text(index == 0 ? "自然版" : index == 1 ? "更温和" : "更坚定").font(.caption).foregroundStyle(.blue)
+                            Text(expression).font(.title3.weight(.semibold)).textSelection(.enabled)
+                            Button { speak(expression) } label: { Label("听一遍", systemImage: "speaker.wave.2.fill") }.buttonStyle(.borderless)
+                            if index < min(2, capsule.expressions.count - 1) { Divider() }
+                        }
+                        if let point = capsule.learningPoints.first { Text("关键区别：\(point)").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    ManualCard("我想练会") {
+                        InfoRow("当前能力", capsule.effectiveStage.label)
+                        Text("下一步只练一件事：\(capsule.nextAction)").foregroundStyle(.secondary)
+                        Button { practice(capsule) } label: { Label("开始三轮变式演练", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                        Button("换一个条件，练习迁移") { transfer(capsule) }.buttonStyle(.bordered)
+                        Button("我已经在真实交流中用过") { recordingUse = true }.buttonStyle(.borderless)
+                    }
                     ManualCard("可复用语言点") { ForEach(capsule.learningPoints, id: \.self) { Text("• \($0)") } }
                     if !capsule.tags.isEmpty { ManualCard("标签") { Text(capsule.tags.joined(separator: " · ")).foregroundStyle(.secondary) } }
-                    Button { practice(capsule) } label: { Label("进入实战演练", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                     Button(role: .destructive) { deleting = true } label: { Text("删除胶囊").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }.padding()
             }
@@ -78,6 +99,11 @@ private struct CapsuleDetailView: View {
             Button("删除", role: .destructive) { store.delete(capsuleID); dismiss() }
             Button("取消", role: .cancel) {}
         } message: { Text("删除后只能通过之前导出的 JSON 恢复。") }
+        .alert("记录一次真实使用", isPresented: $recordingUse) {
+            TextField("结果或困难（可选）", text: $useNote)
+            Button("确认记录") { store.recordEvidence(capsuleID, activity: "realWorldUse", passed: true, summary: useNote.isEmpty ? "用户确认已在真实交流中使用" : useNote) }
+            Button("取消", role: .cancel) {}
+        }
     }
 }
 
@@ -85,6 +111,7 @@ struct ReviewCenterView: View {
     @ObservedObject var store: CapsuleStore
     @ObservedObject var configuration: ModelConfiguration
     let practice: (ScenarioCapsule) -> Void
+    let recall: (ScenarioCapsule, String) -> Void
 
     var body: some View {
         NavigationStack {
@@ -92,14 +119,13 @@ struct ReviewCenterView: View {
                 VStack(spacing: 14) {
                     ManualCard("今天练什么") {
                         InfoRow("待复习", "\(store.dueCapsules().count)")
-                        InfoRow("每日目标", "\(store.profile.dailyGoal)")
-                        Text("先回忆表达，再选择真实掌握程度。Skill 后端使用 FSRS，离线时采用保守间隔。")
+                        Text("每次只取一个薄弱场景：先主动回忆，再由教练判断是否保留原意、是否得体。点击查看答案或自我打分不会提升能力状态。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if store.dueCapsules().isEmpty {
                         Text("今天的复习已经完成 🎉").font(.headline).padding(.vertical, 60)
                     } else {
-                        ForEach(store.dueCapsules()) { capsule in ReviewCard(store: store, configuration: configuration, capsule: capsule, practice: practice) }
+                        ForEach(store.dueCapsules()) { capsule in ReviewCard(capsule: capsule, practice: practice, recall: recall) }
                     }
                 }.padding()
             }.background(Color(.systemGroupedBackground)).navigationTitle("今日复习")
@@ -108,36 +134,16 @@ struct ReviewCenterView: View {
 }
 
 private struct ReviewCard: View {
-    @ObservedObject var store: CapsuleStore
-    @ObservedObject var configuration: ModelConfiguration
     let capsule: ScenarioCapsule
     let practice: (ScenarioCapsule) -> Void
-    @State private var answer = false
-    @State private var saving = false
+    let recall: (ScenarioCapsule, String) -> Void
 
     var body: some View {
         ManualCard(capsule.title) {
-            Text("先说出一句适合这个场景的英文，再展开答案。").foregroundStyle(.secondary)
-            Button(answer ? "隐藏答案" : "查看沟通手册") { answer.toggle() }.buttonStyle(.bordered)
-            if answer {
-                ForEach(capsule.expressions, id: \.self) { Text($0).font(.headline).foregroundStyle(.blue) }
-                HStack {
-                    ForEach(Array(["忘记", "困难", "一般", "轻松"].enumerated()), id: \.offset) { index, label in
-                        Button(label) { rate(index + 1) }.buttonStyle(.bordered).controlSize(.small).disabled(saving)
-                    }
-                }
-                Button("用新场景再练一次") { practice(capsule) }.font(.footnote)
-            }
-        }
-    }
-
-    private func rate(_ value: Int) {
-        saving = true
-        Task {
-            let url = configuration.mode == .backend ? URL(string: configuration.normalizedBaseURL) : nil
-            let state = await ReviewSchedulerService(baseURL: url).schedule(capsule, rating: value)
-            store.updateReview(capsule.id, state: state)
-            saving = false
+            Text("目标：\(capsule.goal)").foregroundStyle(.secondary)
+            Text("先不看答案，用英文说出你会怎么表达。").fontWeight(.medium)
+            Button { recall(capsule, "") } label: { Label("开始回忆（语音或文字）", systemImage: "mic.fill") }.buttonStyle(.borderedProminent)
+            Button("改做三轮变式演练") { practice(capsule) }.font(.footnote)
         }
     }
 }

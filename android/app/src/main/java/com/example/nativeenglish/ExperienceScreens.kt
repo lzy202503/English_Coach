@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,7 +43,7 @@ fun CapsulesScreen(vm: MainViewModel) {
     Surface(onClick=onClick,shape=RoundedCornerShape(18.dp),color=Color.White,tonalElevation=1.dp){
         Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
             Surface(shape=RoundedCornerShape(14.dp),color=Color(0xFFDBEAFE)){Icon(Icons.Default.Forum,null,tint=Color(0xFF2563EB),modifier=Modifier.padding(14.dp))}
-            Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(capsule.title,fontWeight=FontWeight.Bold,fontSize=17.sp);Text(capsule.summary,color=Color.Gray,maxLines=2);Spacer(Modifier.height(5.dp));Text("掌握 ${capsule.mastery}% · 演练 ${capsule.rehearsalCount} 次",fontSize=12.sp,color=Color(0xFF2563EB))};Icon(Icons.Default.ChevronRight,null,tint=Color.Gray)
+            Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(capsule.title,fontWeight=FontWeight.Bold,fontSize=17.sp);Text(capsule.summary,color=Color.Gray,maxLines=2);Spacer(Modifier.height(5.dp));Text("${capsule.capabilityStage.label} · 下一步：${capsule.nextAction}",fontSize=12.sp,color=Color(0xFF2563EB),maxLines=2)};Icon(Icons.Default.ChevronRight,null,tint=Color.Gray)
         }
     }
 }
@@ -51,27 +52,50 @@ fun CapsulesScreen(vm: MainViewModel) {
 fun CapsuleDetailScreen(vm:MainViewModel){
     val capsule=vm.selectedCapsule?:return
     var confirmDelete by remember{mutableStateOf(false)}
+    var confirmUse by remember{mutableStateOf(false)}
+    var useNote by remember{mutableStateOf("")}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
         GuideCard("场景目标"){Text(capsule.summary);InfoLine("关系",capsule.relationship);InfoLine("目标",capsule.goal);InfoLine("策略",capsule.strategy)}
-        GuideCard("推荐表达"){capsule.expressions.forEachIndexed{i,text->Text(text,fontWeight=FontWeight.SemiBold,color=Color(0xFF1D4ED8));if(i< capsule.expressions.lastIndex)HorizontalDivider()}}
+        GuideCard("马上要用"){
+            Text("先选一句能直接说出口的表达。",color=Color.Gray,fontSize=13.sp)
+            capsule.expressions.take(3).forEachIndexed{i,text->
+                Text(when(i){0->"自然版";1->"更温和";else->"更坚定"},fontSize=12.sp,color=Color(0xFF2563EB))
+                Text(text,fontWeight=FontWeight.SemiBold)
+                Row{TextButton(onClick={vm.player.speak(listOf(SpokenSegment("en-US",text)))}){Icon(Icons.AutoMirrored.Filled.VolumeUp,null);Text("听一遍")}}
+                if(i< capsule.expressions.take(3).lastIndex)HorizontalDivider()
+            }
+            capsule.learningPoints.firstOrNull()?.let{Text("关键区别：$it",color=Color.Gray,fontSize=13.sp)}
+        }
+        GuideCard("我想练会"){
+            InfoLine("当前能力",capsule.capabilityStage.label)
+            Text("下一步只练一件事：${capsule.nextAction}",color=Color.Gray)
+            Button(onClick={vm.practiceCapsule(capsule)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.PlayArrow,null);Spacer(Modifier.width(6.dp));Text("开始三轮变式演练")}
+            OutlinedButton(onClick={vm.transferCapsule(capsule)},modifier=Modifier.fillMaxWidth()){Text("换一个条件，练习迁移")}
+            TextButton(onClick={confirmUse=true},modifier=Modifier.fillMaxWidth()){Text("我已经在真实交流中用过")}
+        }
         GuideCard("可复用语言点"){capsule.learningPoints.forEach{Text("• $it")}}
         if(capsule.tags.isNotEmpty())GuideCard("标签"){Text(capsule.tags.joinToString(" · "),color=Color.Gray)}
-        Button(onClick={vm.practiceCapsule(capsule)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.PlayArrow,null);Spacer(Modifier.width(6.dp));Text("进入实战演练")}
-        OutlinedButton(onClick={vm.page=AppPage.REVIEW},modifier=Modifier.fillMaxWidth()){Text("加入今日复习")}
         TextButton(onClick={confirmDelete=true},modifier=Modifier.fillMaxWidth()){Text("删除胶囊",color=Color.Red)}
     }
     if(confirmDelete)AlertDialog(onDismissRequest={confirmDelete=false},title={Text("删除这个场景胶囊？")},text={Text("删除后只能通过之前导出的JSON恢复。")},dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}},confirmButton={Button(onClick={vm.knowledge.delete(capsule.id);vm.selectedCapsule=null;vm.page=AppPage.CAPSULES}){Text("删除")}})
+    if(confirmUse)AlertDialog(onDismissRequest={confirmUse=false},title={Text("记录一次真实使用")},text={OutlinedTextField(useNote,{useNote=it},label={Text("结果或困难（可选）")})},dismissButton={TextButton(onClick={confirmUse=false}){Text("取消")}},confirmButton={Button(onClick={vm.confirmRealUse(capsule,useNote);confirmUse=false}){Text("确认记录")}})
 }
 
 @Composable
 fun ReviewCenterScreen(vm:MainViewModel){
     val due=vm.knowledge.dueCapsules()
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        GuideCard("今天练什么"){InfoLine("待复习",due.size.toString());InfoLine("每日目标",vm.knowledge.profile.dailyGoal.toString());Text("先回忆表达，再选择真实掌握程度；复习时间由FSRS后端计算，离线时使用保守间隔。",color=Color.Gray,fontSize=13.sp)}
+        GuideCard("今天练什么"){InfoLine("待复习",due.size.toString());Text("每次只取一个薄弱场景：先主动回忆，再由教练判断是否保留原意、是否得体。点击查看答案或自我打分不会提升能力状态。",color=Color.Gray,fontSize=13.sp)}
         if(due.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("今天的复习已经完成 🎉",fontWeight=FontWeight.Bold)}
         else LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
             items(due,key={it.id}){capsule->
-                Surface(shape=RoundedCornerShape(16.dp),color=Color.White){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text(capsule.title,fontWeight=FontWeight.Bold);Text("先说出一句适合这个场景的英文，再展开答案。",color=Color.Gray);var answer by remember(capsule.id){mutableStateOf(false)};OutlinedButton(onClick={answer=!answer}){Text(if(answer)"隐藏答案" else "查看沟通手册")};if(answer){capsule.expressions.forEach{Text(it,color=Color(0xFF1D4ED8),fontWeight=FontWeight.SemiBold)};Text("你的掌握程度：",fontSize=13.sp);Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("忘记","困难","一般","轻松").forEachIndexed{i,label->AssistChip(onClick={vm.reviewCapsule(capsule,i+1)},label={Text(label)})}}}}
+                Surface(shape=RoundedCornerShape(16.dp),color=Color.White){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    Text(capsule.title,fontWeight=FontWeight.Bold)
+                    Text("目标：${capsule.goal}",color=Color.Gray)
+                    Text("先不看答案，用英文说出你会怎么表达。",fontWeight=FontWeight.Medium)
+                    Button(onClick={vm.prepareRecall(capsule)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Mic,null);Spacer(Modifier.width(6.dp));Text("开始回忆（语音或文字）")}
+                    TextButton(onClick={vm.openCapsule(capsule)},modifier=Modifier.fillMaxWidth()){Text("这次先查看沟通手册（不计为学会）")}
+                }
                 }
             }
         }

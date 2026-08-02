@@ -9,6 +9,18 @@ server/.venv/
 *.pyc
 *.log
 dist/
+artifacts/*
+!artifacts/audit-2026-08-03/
+artifacts/audit-2026-08-03/*
+!artifacts/audit-2026-08-03/01-start.png
+!artifacts/audit-2026-08-03/02-response.png
+!artifacts/audit-2026-08-03/03-capsules.png
+!artifacts/audit-2026-08-03/04-capsule-detail.png
+!artifacts/audit-2026-08-03/05-learn.png
+!artifacts/audit-2026-08-03/06-review-final.png
+!artifacts/audit-2026-08-03/07-recall-task.png
+!artifacts/audit-2026-08-03/08-recall-feedback.png
+!artifacts/audit-2026-08-03/09-recalled-list.png
 
 # Local secrets and signing material
 .env

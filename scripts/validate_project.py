@@ -26,7 +26,7 @@ def check_json() -> None:
 
 def check_skills() -> None:
     skills = sorted(path for path in SKILLS.iterdir() if path.is_dir())
-    require(len(skills) == 14, f"expected 14 runtime skills, found {len(skills)}")
+    require(len(skills) == 15, f"expected 15 runtime skills, found {len(skills)}")
     required = ["SKILL.md", "references/rules.md", "schemas/input.schema.json", "schemas/output.schema.json", "examples/examples.json", "evals/cases.json"]
     for skill in skills:
         for relative in required:
@@ -50,7 +50,7 @@ def check_ios_project() -> None:
     for source in swift_files:
         require(project.count(f"/* {source.name} */") >= 2, f"{source.name} is not wired into the Xcode project")
         require(re.search(rf"{re.escape(source.name)} in Sources", project), f"{source.name} is not in Sources")
-    require("MARKETING_VERSION = 2.1" in project, "iOS marketing version is not 2.1")
+    require("MARKETING_VERSION = 2.2" in project, "iOS marketing version is not 2.2")
     require("test_cases_v2.0_supplement.json in Resources" in project, "iOS v2 test supplement is not bundled")
 
 

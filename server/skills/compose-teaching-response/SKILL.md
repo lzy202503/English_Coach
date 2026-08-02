@@ -5,7 +5,7 @@ description: "Compose the final bilingual coach response from routed results. Us
 
 # Contract
 
-Lead with the recommended English; use concise Chinese explanation; include meaning, one to three learning points, optional alternative, spoken segments, and relevant next actions.
+Lead with the recommended English. For a described communication scene, return one recommended expression plus up to two alternatives only when they create a clear social effect (for example warm, neutral, or firm). Label each register and explain the exact word, chunk, or sentence pattern that changes the effect. Keep general communication advice to one sentence; the product teaches usable English, not generic life strategy. Use concise Chinese explanation, spoken segments, and relevant next actions.
 
 ## Required workflow
 

@@ -4,7 +4,7 @@
 
 1. `README.md`：产品、架构、运行和当前验证状态。
 2. `docs/superpowers/specs/2026-08-02-complete-product-and-skill-platform-design.md`：已确认的完整规格。
-3. `SKILLS_GUIDE.md`：14 个运行时 Skill 与修改规则。
+3. `SKILLS_GUIDE.md`：15 个运行时 Skill 与修改规则。
 4. `TESTING_GUIDE.md`：指标、152 条用例、自动/人工执行和发布门槛。
 5. `CHANGELOG.md` 与 `docs/decisions/`：版本变化和架构取舍。
 6. `ANDROID_README.md`：Android 安装、连接和平台差异。
@@ -17,7 +17,7 @@
 
 ```text
 系统语音识别/键盘 → 可编辑草稿 → POST /v1/coach
-→ 14个Skills按需编排 → coach-v2结构响应
+→ 15个Skills按需编排 → coach-v2结构响应
 → 双语气泡 + 自动朗读 → 可确认胶囊 → FSRS复习/迁移演练
 ```
 
@@ -65,4 +65,3 @@ cd android
 ```
 
 iOS 必须在 Mac/Xcode 最终编译；Windows 静态检查不能替代 Apple SDK 验证。真实模型质量必须配置合法 LLM 后运行 76 条自动用例并完成人工抽检，Mock 通过只表示工程链路可用。
-

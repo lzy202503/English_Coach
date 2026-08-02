@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["activity", "learnerAnswer", "goal"],
+  "properties": {
+    "activity": {"enum": ["recall", "rehearsal", "transfer"]},
+    "learnerAnswer": {"type": "string", "minLength": 1},
+    "goal": {"type": "string", "minLength": 1},
+    "referenceExpression": {"type": ["string", "null"]},
+    "turn": {"type": "integer", "minimum": 0, "maximum": 3},
+    "variation": {"type": ["string", "null"]}
+  },
+  "additionalProperties": true
+}

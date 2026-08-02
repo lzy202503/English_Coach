@@ -16,6 +16,7 @@ final class ConversationViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var pendingCapsule: (source: String, proposal: CapsuleProposal)?
     @Published var rehearsalState: RehearsalUpdate?
+    @Published var learningPrompt: String?
 
     let speechRecognizer = SpeechRecognizer()
     let player = SpeechPlayer()
@@ -25,6 +26,8 @@ final class ConversationViewModel: ObservableObject {
     private var speechStartedAt: ContinuousClock.Instant?
     private var pendingSpeechSeconds: Double = 0
     private var pendingFinalizationSeconds: Double = 0
+    private var learningCapsuleID: UUID?
+    private var learningActivity: String?
 
     init(configuration: ModelConfiguration, evaluation: EvaluationStore, capsuleStore: CapsuleStore) {
         automaticPlayback = UserDefaults.standard.object(forKey: "coach.automaticPlayback") as? Bool ?? true
@@ -65,6 +68,10 @@ final class ConversationViewModel: ObservableObject {
         player.stop()
         messages = []
         errorMessage = nil
+        rehearsalState = nil
+        learningCapsuleID = nil
+        learningActivity = nil
+        learningPrompt = nil
     }
 
     @discardableResult
@@ -78,9 +85,51 @@ final class ConversationViewModel: ObservableObject {
     func dismissPendingCapsule() { pendingCapsule = nil }
 
     func startPractice(_ capsule: ScenarioCapsule) {
-        capsuleStore.markRehearsed(capsule.id)
-        rehearsalState = .init(active: true, stage: "guided", role: "AI扮演对话对象", goal: capsule.goal, aiTurn: nil, debrief: nil)
-        sendText("请和我模拟这个场景：\(capsule.title)。我的目标是：\(capsule.goal)")
+        learningCapsuleID = capsule.id; learningActivity = "rehearsal"
+        rehearsalState = .init(active: true, stage: "rehearsal", role: "AI扮演对话对象", goal: capsule.goal,
+                               aiTurn: nil, debrief: nil, turn: 0, passed: nil, completed: false,
+                               variation: "对方先不接受", referenceExpression: capsule.expressions.first)
+        sendText("开始三轮场景演练：\(capsule.title)。请直接扮演对方，并在每轮改变一个条件；第三轮结束后再给一个最重要的反馈。")
+    }
+
+    func submitRecall(_ capsule: ScenarioCapsule, answer: String) {
+        let clean = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { errorMessage = "请先不看答案，输入或说出你记得的表达。"; return }
+        learningCapsuleID = capsule.id; learningActivity = "recall"
+        rehearsalState = .init(active: true, stage: "recall", role: "口语教练", goal: capsule.goal,
+                               aiTurn: nil, debrief: nil, turn: 0, passed: nil, completed: false,
+                               variation: nil, referenceExpression: capsule.expressions.first)
+        sendText(clean)
+    }
+
+    func prepareRecall(_ capsule: ScenarioCapsule) {
+        learningCapsuleID = capsule.id; learningActivity = "recall"
+        rehearsalState = .init(active: true, stage: "recall", role: "口语教练", goal: capsule.goal,
+                               aiTurn: nil, debrief: nil, turn: 0, passed: nil, completed: false,
+                               variation: nil, referenceExpression: capsule.expressions.first)
+        learningPrompt = "回忆任务：\(capsule.goal)。先不看答案，用英文说出一句核心表达。"
+        messages = []
+    }
+
+    func startTransfer(_ capsule: ScenarioCapsule) {
+        learningCapsuleID = capsule.id; learningActivity = "transfer"
+        rehearsalState = .init(active: true, stage: "transfer", role: "新场景中的对话对象", goal: capsule.goal,
+                               aiTurn: nil, debrief: nil, turn: 0, passed: nil, completed: false,
+                               variation: "更换关系或沟通渠道", referenceExpression: capsule.expressions.first)
+        sendText("请只改变一个变量，为“\(capsule.title)”生成迁移任务。先不要展示参考答案，让我直接回答。")
+    }
+
+    func handleSuggestedAction(_ action: String) {
+        if let capsule = learningCapsuleID.flatMap({ id in capsuleStore.capsules.first(where: { $0.id == id }) }) {
+            if action.contains("迁移") { startTransfer(capsule); return }
+            if action.contains("演练") { startPractice(capsule); return }
+        }
+        sendText(action)
+    }
+
+    func confirmRealUse(_ capsule: ScenarioCapsule, note: String) {
+        capsuleStore.recordEvidence(capsule.id, activity: "realWorldUse", passed: true,
+                                    summary: note.isEmpty ? "用户确认已在真实交流中使用" : note)
     }
 
     func rate(messageID: UUID, rating: Int) {
@@ -133,6 +182,20 @@ final class ConversationViewModel: ObservableObject {
             intent = response.intent
             success = true
             rehearsalState = response.rehearsalUpdate
+            if let passed = response.rehearsalUpdate?.passed,
+               let capsuleID = learningCapsuleID, let activity = learningActivity {
+                let evidenceActivity = activity == "rehearsal" ? (response.rehearsalUpdate?.completed == true ? "rehearsal" : "rehearsalTurn") : activity
+                capsuleStore.recordEvidence(capsuleID, activity: evidenceActivity, passed: passed,
+                    summary: response.rehearsalUpdate?.debrief ?? (passed ? "完成本次学习任务" : "需要再试一次"),
+                    variation: response.rehearsalUpdate?.variation)
+                if response.rehearsalUpdate?.completed == true || !passed,
+                   let updated = capsuleStore.capsules.first(where: { $0.id == capsuleID }) {
+                    let url = configuration.mode == .backend ? URL(string: configuration.normalizedBaseURL) : nil
+                    let next = await ReviewSchedulerService(baseURL: url).schedule(updated, rating: passed ? 4 : 1)
+                    capsuleStore.updateReview(capsuleID, state: next)
+                }
+            }
+            if response.rehearsalUpdate?.completed == true { learningPrompt = nil }
             if let proposal = response.capsuleProposal { pendingCapsule = (transcript, proposal) }
             replaceMessage(id: placeholderID, with: ConversationMessage(
                 id: placeholderID,

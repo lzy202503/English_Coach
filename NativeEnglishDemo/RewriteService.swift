@@ -41,6 +41,26 @@ struct MockRewriteService: RewriteServing {
     func rewrite(_ request: RewriteRequest) async throws -> RewriteResponse {
         try await Task.sleep(for: .milliseconds(450))
         let source = request.transcript
+        if let state = request.rehearsalState, state.active {
+            let isSetup = (state.turn ?? 0) == 0 && (source.contains("开始三轮") || source.contains("生成迁移任务"))
+            let passed: Bool? = isSetup ? nil : source.split(whereSeparator: { !$0.isLetter }).filter { $0.first?.isASCII == true }.count >= 4
+            let nextTurn = passed == true ? min(3, (state.turn ?? 0) + 1) : (state.turn ?? 0)
+            let completed = passed == true && (state.stage != "rehearsal" || nextTurn >= 3)
+            let variation = state.stage == "recall" ? nil : ["对方先不接受", "对方误解了你的意思", "对方提出新的条件"][min(nextTurn, 2)]
+            return RewriteResponse(intent: .practice,
+                coachReplyChinese: isSetup ? "我会连续改变一个条件。先直接回应对方，三轮结束后再集中反馈。" : (passed == true ? "你表达了核心意图，而且语气可以用于这个场景。" : "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。"),
+                originalText: source, naturalEnglish: nil, alternative: nil, naturalnessPoints: [], examples: [],
+                spokenSegments: [], needsClarification: false, suggestedActions: completed ? ["练习迁移"] : ["继续回应"],
+                contractVersion: 2, routeConfidence: 0.98,
+                rehearsalUpdate: .init(active: !completed, stage: state.stage, role: state.role, goal: state.goal,
+                    aiTurn: completed || state.stage == "recall" ? nil : "I know you’re worried, but I’ve tried before and it didn’t work.",
+                    debrief: isSetup ? nil : (passed == true ? "核心意图和语气可用。" : "请用完整英文再表达一次。"),
+                    turn: nextTurn, passed: passed, completed: completed, variation: variation,
+                    referenceExpression: state.referenceExpression),
+                skillTrace: [.init(name: "assess-learner-performance", version: "local-mock", status: "applied")],
+                metrics: .init(providerMs: 0, totalMs: 450, model: "mock", inputTokens: nil, outputTokens: nil),
+                warnings: ["这是 Mock 返回，仅验证学习链路。"])
+        }
         if source.contains("区别") || source.contains("为什么") {
             return RewriteResponse(
                 intent: .teach,
@@ -56,19 +76,28 @@ struct MockRewriteService: RewriteServing {
             )
         }
         let scenario = ["怎么", "如何", "劝", "拒绝", "老板", "客户"].contains { source.contains($0) }
-        let natural = scenario
+        let smoking = scenario && (source.contains("烟") || source.localizedCaseInsensitiveContains("smok"))
+        let natural = smoking ? "Dad, I’m really worried about your health. Would you consider quitting smoking?" : scenario
             ? "I understand your concern, and I’d like to find an option that works for both of us."
             : "I think this proposal could work, but we still need to consider the budget."
+        let expressions = smoking ? [natural, "Dad, I care about you a lot. Would you be open to getting some help to quit?", "Dad, please stop smoking. I’m seriously worried about your health."] : [natural]
+        let points: [NaturalnessPoint] = smoking ? [
+            .init(part: "Would you consider…?", explanationChinese: "把命令改成可商量的请求。"),
+            .init(part: "quit smoking vs smoke less", explanationChinese: "quit smoking 是戒烟；smoke less 只是少抽。"),
+            .init(part: "I’m worried about your health", explanationChinese: "先说明关心的原因，让请求不像指责。")
+        ] : [.init(part: "works for both of us", explanationChinese: "强调共同解决问题，比单方面要求更得体。")]
+        let recommendations: [RecommendedExpression] = smoking ? [
+            .init(english: expressions[0], chinese: "先关心再请求", register: "温和推荐", rationaleChinese: "Would you consider…? 给对方回应空间。"),
+            .init(english: expressions[1], chinese: "强调支持", register: "更温暖、协作", rationaleChinese: "be open to… 把重点从责备转为支持。"),
+            .init(english: expressions[2], chinese: "明确要求停止", register: "更直接、坚定", rationaleChinese: "please stop 是清楚的直接请求。")
+        ] : [.init(english: natural, chinese: "推荐表达", register: "自然、得体", rationaleChinese: "保留原意并照顾关系。")]
         return RewriteResponse(
             intent: scenario ? .scenario : .express,
-            coachReplyChinese: scenario ? "这个场景需要兼顾内容和关系：先认可对方，再提出诉求。" : "你的意思很清楚。下面这个版本在语气和搭配上更自然。",
+            coachReplyChinese: smoking ? "最推荐先用“I’m worried about your health”表达关心，再用“Would you consider…?”提出请求。下面三个版本分别适合温和、协作和坚定的语气。" : scenario ? "这个场景需要兼顾内容和关系：先认可对方，再提出诉求。" : "你的意思很清楚。下面这个版本在语气和搭配上更自然。",
             originalText: source,
             naturalEnglish: natural,
             alternative: "This proposal looks workable, although we should take the budget into account.",
-            naturalnessPoints: [
-                .init(part: "could work", explanationChinese: "比 can work 更委婉，适合表达谨慎判断。"),
-                .init(part: "consider the budget", explanationChinese: "是英语里表达“考虑预算”的自然搭配。")
-            ],
+            naturalnessPoints: points,
             examples: ["This plan could work with a few changes."],
             spokenSegments: [.init(language: "en-US", text: natural)],
             needsClarification: false,
@@ -76,9 +105,9 @@ struct MockRewriteService: RewriteServing {
             contractVersion: 2,
             routeConfidence: 0.93,
             scenarioFrame: .init(goal: scenario ? "得体表达真实诉求" : "自然表达", relationship: "根据用户描述", channel: "spoken", tone: request.tone.rawValue, risk: scenario ? "medium" : "low"),
-            recommendedExpressions: [.init(english: natural, chinese: "推荐表达", register: "自然、得体", rationaleChinese: "保留原意并照顾关系。")],
+            recommendedExpressions: recommendations,
             learningPoints: [.init(title: "沟通顺序", explanationChinese: "先认可，再提出诉求。", example: natural)],
-            capsuleProposal: scenario ? .init(title: "兼顾双方的沟通", summary: "先认可对方，再提出共同寻找方案。", category: "真实沟通", relationship: "根据用户描述", goal: "得体表达诉求", expressions: [natural], learningPoints: ["I understand your concern", "works for both of us"], strategy: "认可 → 诉求 → 共同方案", tags: ["沟通", "协商"], requiresConfirmation: true) : nil,
+            capsuleProposal: scenario ? .init(title: smoking ? "温和劝爸爸戒烟" : "兼顾双方的沟通", summary: smoking ? "用关心开场，并根据需要选择温和或坚定的戒烟请求。" : "先认可对方，再提出共同寻找方案。", category: "真实沟通", relationship: smoking ? "成年子女与父亲" : "根据用户描述", goal: smoking ? "温和劝说并保持尊重" : "得体表达诉求", expressions: expressions, learningPoints: smoking ? ["Would you consider…? 表示温和请求", "quit smoking 是戒烟；smoke less 是少抽", "be open to… 给对方回应空间"] : ["I understand your concern", "works for both of us"], strategy: smoking ? "关心 → 明确顾虑 → 可商量的请求" : "认可 → 诉求 → 共同方案", tags: ["沟通", "协商"], requiresConfirmation: true) : nil,
             skillTrace: [.init(name: "mock-skill-runtime", version: "local", status: "applied")],
             metrics: .init(providerMs: 0, totalMs: 450, model: "mock", inputTokens: nil, outputTokens: nil),
             warnings: ["这是 Mock 返回。"]
@@ -161,6 +190,11 @@ struct DirectLLMRewriteService: RewriteServing {
 
         Requested tone: \(payload.tone.rawValue)
         Current user input: \(payload.transcript)
+        Active learning state: \(payload.rehearsalState.map { "activity=\($0.stage), turn=\($0.turn ?? 0), goal=\($0.goal), variation=\($0.variation ?? "none"), reference=\($0.referenceExpression ?? "none")" } ?? "none")
+
+        When Active learning state is not none, evaluate observable learner performance. In rehearsalUpdate also return
+        turn, passed (null for an AI setup command), completed, variation, and referenceExpression. Never award
+        progress for viewing, copying, time spent, or self-rating. Give at most one highest-priority correction.
         """
         return try await perform(prompt: prompt, includeResponseFormat: true)
     }

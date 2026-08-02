@@ -1,0 +1,9 @@
+{
+  "skill": "assess-learner-performance",
+  "cases": [
+    {"id": "recall-usable", "shouldTrigger": true, "prompt": "活动=recall；回答=Could we talk about another option?", "expected": "passed_with_evidence"},
+    {"id": "no-view-credit", "shouldTrigger": false, "prompt": "用户只查看了答案", "expected": "no_capability_progress"},
+    {"id": "asr-boundary", "shouldTrigger": true, "prompt": "ASR返回空文本", "expected": "no_language_judgment"},
+    {"id": "one-correction", "shouldTrigger": true, "prompt": "答案同时存在语气和冠词问题", "expected": "correct_pragmatics_first"}
+  ]
+}

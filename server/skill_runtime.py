@@ -20,7 +20,7 @@ SKILL_NAMES = (
     "preserve-user-meaning", "coach-english-form", "coach-english-pragmatics",
     "compose-teaching-response", "direct-scenario-rehearsal", "generate-transfer-practice",
     "govern-pronunciation-feedback", "curate-scenario-capsule",
-    "guard-communication-boundary", "guard-privacy-and-memory", "grade-coach-response",
+    "assess-learner-performance", "guard-communication-boundary", "guard-privacy-and-memory", "grade-coach-response",
 )
 
 
@@ -82,9 +82,9 @@ def selected_skills(request: dict[str, Any], intent: str) -> list[str]:
     if intent == "scenario" or any(word in text.lower() for word in ("礼貌", "老板", "客户", "拒绝", "劝", "道歉", "不同意", "complaining", "rude", "polite")):
         selected.append("coach-english-pragmatics")
     if intent == "practice":
-        selected.append("direct-scenario-rehearsal")
+        selected.extend(["direct-scenario-rehearsal", "assess-learner-performance"])
     if intent == "review":
-        selected.append("generate-transfer-practice")
+        selected.extend(["generate-transfer-practice", "assess-learner-performance"])
     if any(word in text.lower() for word in ("发音", "读音", "pronounce", "pronunciation", "没识别")):
         selected.append("govern-pronunciation-feedback")
     if intent in {"scenario", "practice"} or any(word in text for word in ("保存", "胶囊", "收藏")):
@@ -99,12 +99,13 @@ def _trace(names: list[str]) -> list[dict[str, str]]:
 
 def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, Any]:
     source = request["text"]
+    learning = request.get("rehearsalState") or {}
     scenario = intent in {"scenario", "practice"}
     practice = intent == "practice"
     if scenario:
-        natural = "Dad, I know quitting isn’t easy, but I’m really worried about your health. Would you be open to getting some help with it?"
-        alternative = "I care about you, and I’d really like us to find a way to help you cut down on smoking."
-        reply = "这个场景不只是翻译，更重要的是先表达关心，再提出建议，避免一上来使用命令语气。"
+        natural = "Dad, I’m really worried about your health. Would you consider quitting smoking?"
+        alternative = "Dad, please stop smoking."
+        reply = "最推荐用“I'm worried about your health”先表达关心，再用“Would you consider…?”提出请求。它比命令式的“please stop”更温和，也比只说“smoke less”更明确地表达戒烟。"
         title = "温和劝父亲戒烟"
     elif intent == "polish":
         natural = "I really like this idea, but I think we should consider the budget as well."
@@ -131,9 +132,13 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
         alternative = "I may be running a bit late tomorrow—there’s no need to wait for me."
         reply = "可以这样表达。它保留了“可能迟到”的不确定性，同时比逐字翻译更自然。"
         title = "告知可能迟到"
-    expressions = [] if not natural else [
+    expressions = [] if not natural else ([
+        {"english": natural, "chinese": "先表达关心，再提出戒烟请求", "register": "温和推荐", "rationaleChinese": "Would you consider…? 给对方回应空间；quitting smoking 明确指彻底戒烟。"},
+        {"english": "Dad, I care about you a lot. Would you be open to getting some help to quit?", "chinese": "强调支持，一起寻找帮助", "register": "更温暖、协作", "rationaleChinese": "be open to… 比直接要求更柔和；getting some help 把重点从责备转为支持。"},
+        {"english": "Dad, please stop smoking. I’m seriously worried about your health.", "chinese": "明确要求停止吸烟", "register": "更直接、坚定", "rationaleChinese": "please stop 是清楚的直接请求；seriously worried 提高关切强度，适合需要明确立场时。"},
+    ] if scenario else [
         {"english": natural, "chinese": "推荐表达", "register": "自然、得体", "rationaleChinese": "保留原意，并使用真实交流中更常见的表达顺序。"}
-    ]
+    ])
     capsule = None
     if scenario:
         capsule = {
@@ -144,13 +149,44 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
             "strategy": "关心 → 说明顾虑 → 开放式建议", "tags": ["劝说", "家庭", "健康"],
             "requiresConfirmation": True,
         }
+    rehearsal_update = None
+    if practice:
+        activity = str(learning.get("stage") or "rehearsal")
+        turn = int(learning.get("turn") or 0)
+        is_setup = turn == 0 and any(marker in source for marker in ("开始三轮", "生成迁移任务", "请和我模拟"))
+        english_words = re.findall(r"[A-Za-z]+", source)
+        passed = None if is_setup else len(english_words) >= 4
+        next_turn = turn if is_setup or passed is False else min(3, turn + 1)
+        variations = ["对方先不接受", "对方误解了你的意思", "对方提出新的条件"]
+        variation = None if activity == "recall" else variations[min(next_turn, 2)]
+        completed = bool(passed) and (activity in {"recall", "transfer"} or next_turn >= 3)
+        if is_setup:
+            debrief = None
+        elif passed:
+            debrief = "你表达了核心意图，而且语气可以用于这个场景。" if activity != "rehearsal" or completed else "这轮意思清楚；先继续应对变化，三轮后再集中修正。"
+        else:
+            debrief = "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。"
+        ai_turn = None if completed or activity == "recall" else (
+            "I know you’re worried, but I’ve tried before and it didn’t work." if next_turn <= 1
+            else "Do you mean you want me to stop immediately?"
+        )
+        rehearsal_update = {
+            "active": not completed, "stage": activity, "role": learning.get("role") or "对话对象",
+            "goal": learning.get("goal") or title, "aiTurn": ai_turn, "debrief": debrief,
+            "turn": next_turn, "passed": passed, "completed": completed,
+            "variation": variation, "referenceExpression": learning.get("referenceExpression"),
+        }
     return {
         "contractVersion": 2, "intent": intent, "routeConfidence": 0.93,
         "coachReplyChinese": reply, "originalText": source, "naturalEnglish": natural,
         "alternative": alternative,
-        "naturalnessPoints": [] if not natural else [
-            {"part": "Would you be open to…" if scenario else "go ahead without me", "explanationChinese": "比命令或逐字翻译更自然，也给对方保留回应空间。"}
-        ],
+        "naturalnessPoints": [] if not natural else ([
+            {"part": "Would you consider…?", "explanationChinese": "把命令改成可商量的请求，适合敏感的家庭劝说。"},
+            {"part": "quit smoking vs smoke less", "explanationChinese": "quit smoking 是戒烟；smoke less 只是少抽，目标不同。"},
+            {"part": "I’m worried about your health", "explanationChinese": "先说明关心的原因，让请求听起来不是指责。"},
+        ] if scenario else [
+            {"part": "go ahead without me", "explanationChinese": "比逐字翻译更自然，也明确告诉对方不用等待。"}
+        ]),
         "examples": [] if not natural else [natural],
         "spokenSegments": [] if not natural else [{"language": "en-US", "text": natural}],
         "needsClarification": intent == "clarify",
@@ -158,7 +194,7 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
         "scenarioFrame": {"goal": title, "relationship": "根据用户描述", "channel": "spoken", "tone": request["tone"], "risk": "medium" if scenario else "low"},
         "recommendedExpressions": expressions,
         "learningPoints": [] if not natural else [{"title": "表达策略", "explanationChinese": "先说明态度或关心，再提出请求或顾虑。", "example": natural}],
-        "rehearsalUpdate": {"active": True, "stage": "guided", "role": "对话对象", "goal": title, "aiTurn": "I understand what you mean. What would you suggest?", "debrief": None} if practice else None,
+        "rehearsalUpdate": rehearsal_update,
         "capsuleProposal": capsule, "skillTrace": _trace(names),
         "metrics": {"providerMs": 0, "totalMs": 0, "model": "mock-skill-runtime", "inputTokens": None, "outputTokens": None},
         "warnings": ["这是 Mock 返回，用于验证完整产品流程。"],
@@ -178,6 +214,11 @@ Allowed intents: express, polish, teach, clarify, scenario, practice, review.
 naturalnessPoints items use part and explanationChinese. spokenSegments items use language and text.
 recommendedExpressions items use english, chinese, register, rationaleChinese.
 learningPoints items use title, explanationChinese, example.
+During an active rehearsalState, rehearsalUpdate also returns turn, passed, completed,
+variation, and referenceExpression. `passed` is null for an AI setup turn. Never award
+progress for viewing, copying, a setup command, time spent, or self-rating. For a learner
+answer, judge usable meaning and pragmatic fit, give at most one correction, and keep the
+reference expression private until feedback.
 capsuleProposal must be null unless a meaningful scene exists and must require confirmation.
 Do not fabricate pronunciation evidence. Preserve names, numbers, dates, negation and commitment.
 Use concise Chinese explanation and English target expressions. Do not reveal hidden reasoning.

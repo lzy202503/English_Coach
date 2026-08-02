@@ -42,9 +42,14 @@ struct ContentView: View {
                 }
                 .toolbar(.hidden, for: .navigationBar)
             }.tabItem { Label("场景", systemImage: "record.circle") }.tag(0)
-            CapsuleListView(store: capsuleStore) { capsule in selectedTab = 0; viewModel.startPractice(capsule) }
+            CapsuleListView(store: capsuleStore,
+                practice: { capsule in selectedTab = 0; viewModel.startPractice(capsule) },
+                transfer: { capsule in selectedTab = 0; viewModel.startTransfer(capsule) },
+                speak: { text in viewModel.player.speak([.init(language: "en-US", text: text)]) })
                 .tabItem { Label("胶囊", systemImage: "books.vertical.fill") }.tag(1)
-            ReviewCenterView(store: capsuleStore, configuration: configuration) { capsule in selectedTab = 0; viewModel.startPractice(capsule) }
+            ReviewCenterView(store: capsuleStore, configuration: configuration,
+                practice: { capsule in selectedTab = 0; viewModel.startPractice(capsule) },
+                recall: { capsule, _ in selectedTab = 0; viewModel.prepareRecall(capsule) })
                 .tabItem { Label("复习", systemImage: "arrow.clockwise.circle.fill") }.tag(2)
             ProfileHubView(store: capsuleStore, openSettings: { showingSettings = true }, openMetrics: { showingEvaluation = true }, openAutomatic: { showingAutomatedEvaluation = true }, openManual: { showingManualEvaluation = true })
                 .tabItem { Label("我的", systemImage: "person.fill") }.tag(3)
@@ -99,9 +104,9 @@ private struct SceneLauncherHome: View {
                     Text("想对谁，说什么？")
                         .font(.system(size: 36, weight: .bold))
                         .foregroundStyle(ScenePalette.ink)
-                    Text("说出情境，我会把关系、目的和语气一起考虑")
+                    Text(viewModel.learningPrompt ?? "说出情境，我会把关系、目的和语气一起考虑")
                         .font(.system(size: 16))
-                        .foregroundStyle(ScenePalette.muted)
+                        .foregroundStyle(viewModel.learningPrompt == nil ? ScenePalette.muted : ScenePalette.blue)
                     HStack {
                         Text("对谁说"); Spacer(); Text("·").foregroundStyle(ScenePalette.blue); Spacer()
                         Text("想达到什么"); Spacer(); Text("·").foregroundStyle(ScenePalette.blue); Spacer()
@@ -137,7 +142,7 @@ private struct SceneLauncherHome: View {
                 .frame(height: 206)
                 .padding(.top, 30)
 
-                Text(viewModel.speechRecognizer.isRecording ? "正在聆听，点击停止" : "点击，说说发生了什么")
+                Text(viewModel.speechRecognizer.isRecording ? "正在聆听，点击停止" : viewModel.learningPrompt == nil ? "点击，说说发生了什么" : "点击，说出你的回忆答案")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(ScenePalette.ink)
                 Button(editing || !text.isEmpty ? "编辑文字草稿" : "键盘输入") {
@@ -188,7 +193,7 @@ private struct SceneLauncherHome: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(recent?.title ?? "和爸爸谈戒烟").font(.system(size: 18, weight: .bold)).foregroundStyle(ScenePalette.ink)
-                            Text(recent.map { "继续排练 · 已掌握 \($0.mastery)%" } ?? "示例场景 · 点击试试")
+                            Text(recent.map { "\($0.effectiveStage.label) · 下一步：\($0.nextAction)" } ?? "示例场景 · 点击试试")
                                 .font(.system(size: 13)).foregroundStyle(ScenePalette.muted)
                         }
                         Spacer()
@@ -278,7 +283,7 @@ private struct MessageBubble: View {
                     CoachResponseBubble(
                         response: response,
                         replay: { viewModel.replay(response) },
-                        action: viewModel.sendText,
+                        action: viewModel.handleSuggestedAction,
                         rate: { viewModel.rate(messageID: message.id, rating: $0) }
                     )
                 } else {

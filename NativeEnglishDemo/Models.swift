@@ -68,6 +68,11 @@ struct RehearsalUpdate: Codable {
     let goal: String
     let aiTurn: String?
     let debrief: String?
+    var turn: Int? = nil
+    var passed: Bool? = nil
+    var completed: Bool? = nil
+    var variation: String? = nil
+    var referenceExpression: String? = nil
 }
 
 struct CapsuleProposal: Codable {

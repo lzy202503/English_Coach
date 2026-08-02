@@ -48,13 +48,33 @@ class CapsuleStore(context: Context) {
         val index = capsules.indexOfFirst { it.id == id }
         if (index < 0) return
         val current = capsules[index]
-        capsules[index] = current.copy(review = review, mastery = (current.mastery + when (review.lastRating) { 4 -> 15; 3 -> 10; 2 -> 4; else -> -10 }).coerceIn(0, 100), updatedAt = Instant.now().toString())
+        capsules[index] = current.copy(review = review, updatedAt = Instant.now().toString())
         persist()
     }
 
     fun markRehearsed(id: String) {
         val index = capsules.indexOfFirst { it.id == id }
         if (index >= 0) capsules[index] = capsules[index].copy(rehearsalCount = capsules[index].rehearsalCount + 1, updatedAt = Instant.now().toString())
+        persist()
+    }
+
+    fun recordEvidence(id: String, activity: String, passed: Boolean, summary: String, variation: String? = null) {
+        val index = capsules.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val current = capsules[index]
+        val turns = if (activity in setOf("rehearsalTurn", "rehearsal") && passed) current.successfulRehearsalTurns + 1 else current.successfulRehearsalTurns
+        val promoted = when {
+            activity == "realWorldUse" && passed -> CapabilityStage.usedInRealLife
+            activity == "transfer" && passed && current.capabilityStage.ordinal >= CapabilityStage.responded.ordinal -> CapabilityStage.transferred
+            activity == "rehearsal" && passed && !variation.isNullOrBlank() -> CapabilityStage.responded
+            activity == "recall" && passed -> CapabilityStage.recalled
+            else -> current.capabilityStage
+        }
+        capsules[index] = current.copy(
+            capabilityStage = if (promoted.ordinal > current.capabilityStage.ordinal) promoted else current.capabilityStage,
+            evidence = (current.evidence + LearningEvidence(activity = activity, passed = passed, summary = summary, variation = variation)).takeLast(50),
+            successfulRehearsalTurns = turns, updatedAt = Instant.now().toString()
+        )
         persist()
     }
 
@@ -72,7 +92,7 @@ class CapsuleStore(context: Context) {
 
     fun updateProfile(value: LearnerProfile) { profile = value; persistProfile() }
 
-    fun exportJson(): String = JSONObject().put("schemaVersion", 2).put("profile", profileJson(profile))
+    fun exportJson(): String = JSONObject().put("schemaVersion", 3).put("profile", profileJson(profile))
         .put("capsules", JSONArray(capsules.map(ScenarioCapsule::toJson))).toString(2)
 
     private fun persist() { prefs.edit().putString("capsules", JSONArray(capsules.map(ScenarioCapsule::toJson)).toString()).apply() }

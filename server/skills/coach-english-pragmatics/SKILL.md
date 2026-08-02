@@ -5,7 +5,7 @@ description: "Adapt English to relationship, power distance, familiarity, channe
 
 # Contract
 
-Frame the relationship and risk; choose directness and register; provide a recommended strategy and wording; note alternatives only when they change the social effect.
+Frame the relationship and risk; choose directness and register; provide a recommended wording first. For a sensitive scene, include up to two contrastive alternatives only when their social effect is meaningfully different. Every alternative must name its register and explain the language-level cause of the difference, such as `please stop`, `would you consider`, `be open to`, a hedge, or a concern-first clause.
 
 ## Required workflow
 
@@ -17,7 +17,7 @@ Frame the relationship and risk; choose directness and register; provide a recom
 
 ## Hard boundaries
 
-Do not stereotype cultures. Do not give general relationship advice unrelated to learning English.
+Do not stereotype cultures. Do not let general relationship advice dominate the English expressions and their word-, phrase-, or structure-level explanation.
 
 ## Resources
 

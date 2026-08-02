@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -55,6 +56,13 @@ private val Coral = Color(0xFFFF5B45)
 
 @Composable
 fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
+    BackHandler(enabled = vm.page == AppPage.CAPSULE_DETAIL || vm.page in listOf(AppPage.SETTINGS, AppPage.METRICS, AppPage.AUTO_TESTS, AppPage.MANUAL_TESTS) || (vm.page == AppPage.CHAT && (vm.messages.isNotEmpty() || vm.learningPrompt != null))) {
+        when {
+            vm.page == AppPage.CAPSULE_DETAIL -> vm.page = AppPage.CAPSULES
+            vm.page == AppPage.CHAT -> vm.clearConversation()
+            else -> vm.page = AppPage.PROFILE
+        }
+    }
     MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Paper, surface = Paper)) {
         Scaffold(topBar = { if (vm.page != AppPage.CHAT) AppBar(vm) }, bottomBar = { MainBottomBar(vm) }) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
@@ -159,7 +167,7 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
         Spacer(Modifier.height(46.dp))
         Text("想对谁，说什么？",modifier=Modifier.fillMaxWidth(),fontWeight=FontWeight.Bold,fontSize=36.sp,lineHeight=44.sp,color=Ink)
         Spacer(Modifier.height(12.dp))
-        Text("说出情境，我会把关系、目的和语气一起考虑",modifier=Modifier.fillMaxWidth(),fontSize=16.sp,lineHeight=24.sp,color=Muted)
+        Text(vm.learningPrompt ?: "说出情境，我会把关系、目的和语气一起考虑",modifier=Modifier.fillMaxWidth(),fontSize=16.sp,lineHeight=24.sp,color=if(vm.learningPrompt==null)Muted else Blue,fontWeight=if(vm.learningPrompt==null)FontWeight.Normal else FontWeight.SemiBold)
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             Text("对谁说",color=Muted,fontSize=14.sp);Text("·",color=Blue);Text("想达到什么",color=Muted,fontSize=14.sp);Text("·",color=Blue);Text("希望什么语气",color=Muted,fontSize=14.sp)
@@ -172,7 +180,7 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
                 Box(contentAlignment=Alignment.Center){Icon(if(vm.isRecording)Icons.Default.Stop else Icons.Default.Mic,if(vm.isRecording)"停止录音" else "开始录音",tint=Color.White,modifier=Modifier.size(48.dp))}
             }
         }
-        Text(if(vm.isRecording)"正在聆听，点击停止" else "点击，说说发生了什么",fontWeight=FontWeight.SemiBold,fontSize=17.sp,color=Ink)
+        Text(if(vm.isRecording)"正在聆听，点击停止" else if(vm.learningPrompt!=null)"点击，说出你的回忆答案" else "点击，说说发生了什么",fontWeight=FontWeight.SemiBold,fontSize=17.sp,color=Ink)
         TextButton(onClick={editing=true}){Text(if(editing||vm.draft.isNotBlank())"编辑文字草稿" else "键盘输入",color=Blue)}
         if(editing||vm.draft.isNotBlank()){
             OutlinedTextField(vm.draft,{vm.draft=it},placeholder={Text("输入中文、英文或中英混合…")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=4,enabled=!vm.isRecording,shape=RoundedCornerShape(16.dp))
@@ -193,7 +201,7 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
         ) {
             Column(Modifier.weight(1f)){
                 Text(recent?.title?:"和爸爸谈戒烟",fontWeight=FontWeight.Bold,fontSize=18.sp,color=Ink)
-                Spacer(Modifier.height(5.dp));Text(if(recent!=null)"继续排练 · 已掌握 ${recent.mastery}%" else "示例场景 · 点击试试",color=Muted,fontSize=13.sp)
+                Spacer(Modifier.height(5.dp));Text(if(recent!=null)"${recent.capabilityStage.label} · 下一步：${recent.nextAction}" else "示例场景 · 点击试试",color=Muted,fontSize=13.sp,maxLines=2)
             }
             Icon(Icons.Default.ChevronRight,"打开场景",tint=Muted)
         }
@@ -214,7 +222,7 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
                     if(r.naturalnessPoints.isNotEmpty()){Text("为什么更自然",fontWeight=FontWeight.Bold);r.naturalnessPoints.take(if(details)10 else 3).forEach{Text(it.part,color=Blue,fontWeight=FontWeight.SemiBold);Text(it.explanationChinese,color=Color.Gray,fontSize=14.sp)}}
                     if(details){r.alternative?.let{Text("另一种说法",fontWeight=FontWeight.Bold);Text(it)};if(r.learningPoints.isNotEmpty()){Text("本轮语言点",fontWeight=FontWeight.Bold);r.learningPoints.forEach{Text(it.title,color=Blue,fontWeight=FontWeight.SemiBold);Text(it.explanationChinese,color=Color.Gray,fontSize=14.sp)}};if(r.examples.isNotEmpty()){Text("例句",fontWeight=FontWeight.Bold);r.examples.forEach{Text("• $it")}};if(r.skillTrace.isNotEmpty())Text("Skills：${r.skillTrace.joinToString(" → "){it.name}}",color=Color.Gray,fontSize=11.sp);r.metrics?.let{Text("模型 ${it.model} · 后端 ${it.totalMs}ms",color=Color.Gray,fontSize=11.sp)}}
                     if(r.alternative!=null||r.examples.isNotEmpty())TextButton(onClick={details=!details}){Text(if(details)"收起"else"查看详细解释")}
-                    r.suggestedActions.take(2).forEach{suggestion->OutlinedButton(onClick={vm.send(suggestion)}){Text(suggestion)}}
+                    r.suggestedActions.take(2).forEach{suggestion->OutlinedButton(onClick={vm.handleSuggestedAction(suggestion)}){Text(suggestion)}}
                     Row(verticalAlignment=Alignment.CenterVertically){Text("这个回答有帮助吗？",color=Color.Gray,fontSize=12.sp,modifier=Modifier.weight(1f));IconButton(onClick={vm.evaluation.rateLatest(5)}){Icon(Icons.Default.ThumbUp,"有帮助")};IconButton(onClick={vm.evaluation.rateLatest(1)}){Icon(Icons.Default.ThumbDown,"没帮助")}}
                 }
             }

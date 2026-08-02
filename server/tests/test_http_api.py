@@ -44,9 +44,9 @@ class HttpApiTests(unittest.TestCase):
         status, _, health = self.get("/v1/health")
         self.assertEqual(200, status)
         self.assertEqual(2, health["contractVersion"])
-        self.assertEqual(14, health["skillCount"])
+        self.assertEqual(15, health["skillCount"])
         _, _, catalog = self.get("/v1/skills")
-        self.assertEqual(14, len(catalog["skills"]))
+        self.assertEqual(15, len(catalog["skills"]))
 
     def test_coach_evaluate_review_and_legacy_routes(self):
         status, _, response = self.post("/v1/coach", {"text": "我不知道怎么劝爸爸戒烟", "mock": True})
