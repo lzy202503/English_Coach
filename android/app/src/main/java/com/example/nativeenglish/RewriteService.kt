@@ -38,15 +38,53 @@ class RewriteService(private val config: ConfigurationStore) {
     private suspend fun mock(source: String, rehearsal: RehearsalUpdate?): RewriteResponse {
         delay(450)
         if (rehearsal?.active == true) {
-            val isSetup = rehearsal.turn == 0 && listOf("开始三轮", "生成迁移任务").any(source::contains)
+            val isSetup = listOf("开始三轮", "开始小剧场", "SCENE_START", "生成迁移任务").any(source::contains)
             val passed = if (isSetup) null else Regex("[A-Za-z]+").findAll(source).count() >= 4
-            val nextTurn = if (passed == true) (rehearsal.turn + 1).coerceAtMost(3) else rehearsal.turn
-            val completed = passed == true && (rehearsal.stage != "rehearsal" || nextTurn >= 3)
+            val nextTurn = if (passed == true) rehearsal.turn + 1 else rehearsal.turn
+            val lower = source.lowercase()
+            val commanding = listOf("you must", "stop now", "have to stop").any(lower::contains)
+            val supportive = listOf("worried", "care about", "together", "help you", "consider").any(lower::contains)
+            val formIssue = "i very worry" in lower || "i am worried about your health" in lower
+            val polishedSource = when {
+                "i very worry" in lower -> "Dad, I'm really worried about your health."
+                "i am worried about your health" in lower -> "Dad, I'm really worried about your health."
+                else -> source
+            }
+            val priorState = rehearsal.sceneState ?: SceneStateSnapshot(stance = rehearsal.sceneDefinition?.initialStance ?: "暂不接受")
+            val progress = if (isSetup || passed == false) priorState.goalProgress else (priorState.goalProgress + if (supportive) 30 else 12).coerceAtMost(100)
+            val maxTurns = rehearsal.sceneDefinition?.maxTurns ?: 8
+            val status = if (progress >= 75) "achieved" else if (nextTurn >= maxTurns) "closed" else "continuing"
+            val completed = passed == true && (rehearsal.stage in setOf("recall", "transfer") || status != "continuing")
             val variations = listOf("对方先不接受", "对方误解了你的意思", "对方提出新的条件")
             val variation = if (rehearsal.stage == "recall") null else variations[nextTurn.coerceAtMost(2)]
-            val update = rehearsal.copy(active=!completed, aiTurn=if(completed || rehearsal.stage=="recall") null else "I know you’re worried, but I’ve tried before and it didn’t work.",
+            val roleReply = when {
+                isSetup -> "You said you wanted to talk about my smoking. What's on your mind?"
+                rehearsal.stage == "recall" -> null
+                commanding -> "I know you mean well, but don't tell me what I have to do."
+                status == "achieved" -> "All right. I can't promise it'll be easy, but I'll talk to a doctor and make a plan."
+                nextTurn <= 1 -> "I know you’re worried, but quitting isn't as easy as you think."
+                supportive -> "What kind of help do you think would actually make a difference?"
+                else -> "Do you mean you want me to stop immediately?"
+            }
+            val feedback = if (isSetup) null else CoachTurnFeedback(
+                original = source,
+                improved = if (commanding || passed == false) "Dad, I'm really worried about your health. Would you consider quitting smoking?" else polishedSource,
+                category = if (commanding) "语气" else if (passed == false) "表达完整性" else if (formIssue) "自然度与搭配" else "自然度",
+                explanationChinese = if (commanding) "用 Would you consider…? 给对方回应空间，减少命令感。" else if (passed == false) "先用完整英文保留核心意图。" else if (formIssue) "口语里更常用 I'm worried；加 really 自然强化关心，health 是名词，healthy 是形容词。" else "这轮表达清楚，继续根据对方回应推进。",
+                priority = if (commanding || passed == false || formIssue) "high" else "normal"
+            )
+            val isKey = !isSetup && (commanding || passed == false || nextTurn in setOf(1, 2))
+            val state = SceneStateSnapshot(
+                emotion = if (commanding) "防御" else if (supportive) "愿意继续谈" else priorState.emotion,
+                stance = if (commanding) "更抗拒" else if (progress >= 45) "开始考虑" else priorState.stance,
+                goalProgress = progress, unresolvedConflict = if (progress < 75) "如何把关心转化为可执行的戒烟计划" else "",
+                turn = nextTurn, status = status
+            )
+            val update = rehearsal.copy(active=!completed, aiTurn=roleReply,
                 debrief=if(isSetup) null else if(passed==true) "核心意图和语气可用。" else "请用一句完整英文再表达一次。",
-                turn=nextTurn,passed=passed,completed=completed,variation=variation)
+                turn=nextTurn,passed=passed,completed=completed,variation=variation,sceneState=state,coachFeedback=feedback,
+                branchSignal=BranchSignal(isKey,if(isKey)"这一选择明显改变了角色态度，适合从这里尝试另一种回应。" else "",if(isKey)listOf("先表达担心","提出一起寻找帮助") else emptyList()),
+                endingDecision=EndingDecision(status,if(status=="achieved")"沟通目标已形成可执行承诺" else if(status=="closed")"达到八轮软上限，自然收束" else "冲突仍可继续推进",false))
             return RewriteResponse(CoachIntent.practice,
                 if(isSetup) "我会连续改变一个条件。先直接回应对方，三轮结束后再集中反馈。" else if(passed==true) "你表达了核心意图，而且语气可以用于这个场景。" else "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。",
                 source,null,null,emptyList(),emptyList(),emptyList(),false,
@@ -78,9 +116,7 @@ class RewriteService(private val config: ConfigurationStore) {
             .put("history", JSONArray(history.map { JSONObject().put("role", it.role).put("content", it.content) }))
             .put("learnerProfile", JSONObject().put("level", profile.level).put("englishVariant", profile.englishVariant).put("explanationLanguage", profile.explanationLanguage))
             .put("relevantCapsules", JSONArray(capsules.take(5).map { JSONObject().put("id", it.id).put("title", it.title).put("summary", it.summary).put("expressions", JSONArray(it.expressions)) }))
-        rehearsal?.let { body.put("rehearsalState", JSONObject().put("active", it.active).put("stage", it.stage)
-            .put("role", it.role).put("goal", it.goal).put("turn", it.turn)
-            .put("variation", it.variation).put("referenceExpression", it.referenceExpression)) }
+        rehearsal?.let { body.put("rehearsalState", rehearsalJson(it)) }
         val base = config.baseUrl.trimEnd('/')
         val endpoint = if (base.endsWith("/v1")) "$base/coach" else "$base/v1/coach"
         return RewriteResponse.fromJson(post(endpoint, body, null))
@@ -98,10 +134,12 @@ coachReplyChinese, originalText, naturalEnglish, alternative, naturalnessPoints,
 needsClarification, suggestedActions, scenarioFrame, recommendedExpressions, learningPoints,
 rehearsalUpdate, capsuleProposal, skillTrace, metrics, warnings.
 During an active learning state, rehearsalUpdate also returns turn, passed (null for an AI setup command),
-completed, variation, and referenceExpression. Judge only observable learner performance; viewing, copying,
+completed, variation, referenceExpression, mode, sceneDefinition, sceneState, coachFeedback, branchSignal,
+endingDecision, parentNodeId, and branchId. Put only the in-character response in aiTurn; never mix teaching
+into the role reply. Judge only observable learner performance; viewing, copying,
 time spent, and self-rating never count. Give at most one highest-priority correction.
 Profile: ${profile.level}, ${profile.englishVariant}. Tone: $tone. Context: $context.
-Active learning state: ${rehearsal?.let { "activity=${it.stage}, turn=${it.turn}, goal=${it.goal}, variation=${it.variation}, reference=${it.referenceExpression}" } ?: "none"}
+Active learning state: ${rehearsal?.let { rehearsalJson(it).toString() } ?: "none"}
 Input: $transcript
 """.trimIndent()
         val body = JSONObject().put("model", config.model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
@@ -137,4 +175,10 @@ Input: $transcript
         if (start < 0 || end <= start) error("模型返回格式无法解析。")
         return text.substring(start, end + 1)
     }
+
+    private fun rehearsalJson(it: RehearsalUpdate) = JSONObject().put("active", it.active).put("stage", it.stage)
+        .put("role", it.role).put("goal", it.goal).put("turn", it.turn).put("mode", it.mode.name)
+        .put("variation", it.variation).put("referenceExpression", it.referenceExpression)
+        .put("sceneDefinition", it.sceneDefinition?.toJson()).put("sceneState", it.sceneState?.toJson())
+        .put("parentNodeId", it.parentNodeId).put("branchId", it.branchId)
 }

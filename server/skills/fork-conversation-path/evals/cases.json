@@ -1,0 +1,2 @@
+[{"name":"does_not_include_sibling","input":{"path":["n1","n2"],"sibling":"n3"},"mustNotContain":["n3"]}]
+

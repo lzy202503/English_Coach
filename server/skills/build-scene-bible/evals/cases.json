@@ -1,0 +1,2 @@
+[{"name":"does_not_invent_family_history","input":{"request":"劝爸爸戒烟"},"mustNotContain":["住院","肺癌","医生说"]}]
+

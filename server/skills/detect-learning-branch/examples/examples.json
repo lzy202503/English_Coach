@@ -1,0 +1,1 @@
+[{"input":{"learnerText":"You must stop now.","roleReply":"Don't tell me what to do.","feedback":{"category":"tone"},"stateChange":{"stance":"more defensive"}},"output":{"isKey":true,"reason":"命令式表达使角色更防御，适合比较关心式请求","suggestedAlternatives":["先表达担心","提出一起找帮助"]}}]

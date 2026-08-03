@@ -1,0 +1,4 @@
+interface:
+  display_name: "build-scene-bible"
+  short_description: "Govern build-scene-bible for scene learning"
+  default_prompt: "Use $build-scene-bible to govern this scene-learning step."

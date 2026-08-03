@@ -56,9 +56,11 @@ private val Coral = Color(0xFFFF5B45)
 
 @Composable
 fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
-    BackHandler(enabled = vm.page == AppPage.CAPSULE_DETAIL || vm.page in listOf(AppPage.SETTINGS, AppPage.METRICS, AppPage.AUTO_TESTS, AppPage.MANUAL_TESTS) || (vm.page == AppPage.CHAT && (vm.messages.isNotEmpty() || vm.learningPrompt != null))) {
+    BackHandler(enabled = vm.page == AppPage.CAPSULE_DETAIL || vm.page in listOf(AppPage.SCENE_SETUP, AppPage.SCENE_THEATER, AppPage.BRANCH_TREE, AppPage.HANDBOOK, AppPage.SETTINGS, AppPage.METRICS, AppPage.AUTO_TESTS, AppPage.MANUAL_TESTS) || (vm.page == AppPage.CHAT && (vm.messages.isNotEmpty() || vm.learningPrompt != null))) {
         when {
             vm.page == AppPage.CAPSULE_DETAIL -> vm.page = AppPage.CAPSULES
+            vm.page == AppPage.SCENE_THEATER -> vm.closeTheaterToCapsule()
+            vm.page in listOf(AppPage.SCENE_SETUP, AppPage.BRANCH_TREE, AppPage.HANDBOOK) -> vm.page = AppPage.CAPSULE_DETAIL
             vm.page == AppPage.CHAT -> vm.clearConversation()
             else -> vm.page = AppPage.PROFILE
         }
@@ -70,6 +72,10 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
                     AppPage.CHAT -> ChatScreen(vm)
                     AppPage.CAPSULES -> CapsulesScreen(vm)
                     AppPage.CAPSULE_DETAIL -> CapsuleDetailScreen(vm)
+                    AppPage.SCENE_SETUP -> SceneSetupScreen(vm)
+                    AppPage.SCENE_THEATER -> SceneTheaterScreen(vm)
+                    AppPage.BRANCH_TREE -> BranchTreeScreen(vm)
+                    AppPage.HANDBOOK -> HandbookScreen(vm)
                     AppPage.REVIEW -> ReviewCenterScreen(vm)
                     AppPage.PROFILE -> ProfileScreen(vm)
                     AppPage.SETTINGS -> SettingsScreen(vm)
@@ -93,10 +99,17 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun AppBar(vm: MainViewModel) {
     val primary = vm.page in listOf(AppPage.CHAT,AppPage.CAPSULES,AppPage.REVIEW,AppPage.PROFILE)
-    val title=when(vm.page){AppPage.CHAT->"AI情境英语教练";AppPage.CAPSULES->"场景胶囊";AppPage.CAPSULE_DETAIL->vm.selectedCapsule?.title?:"胶囊详情";AppPage.REVIEW->"今日复习";AppPage.PROFILE->"我的";AppPage.SETTINGS->"模型配置";AppPage.METRICS->"评测与导出";AppPage.AUTO_TESTS->"自动测评";AppPage.MANUAL_TESTS->"人工测试"}
+    val title=when(vm.page){AppPage.CHAT->"AI情境英语教练";AppPage.CAPSULES->"场景胶囊";AppPage.CAPSULE_DETAIL->vm.selectedCapsule?.title?:"胶囊详情";AppPage.SCENE_SETUP->"小剧场预告";AppPage.SCENE_THEATER->"实战小剧场";AppPage.BRANCH_TREE->"剧情分支";AppPage.HANDBOOK->"沟通手册";AppPage.REVIEW->"今日复习";AppPage.PROFILE->"我的";AppPage.SETTINGS->"模型配置";AppPage.METRICS->"评测与导出";AppPage.AUTO_TESTS->"自动测评";AppPage.MANUAL_TESTS->"人工测试"}
     TopAppBar(title={Text(title)}, navigationIcon={
         when { vm.page==AppPage.CHAT -> IconButton(onClick=vm::clearConversation){Icon(Icons.Default.Edit,"新对话")}
-            !primary -> IconButton(onClick={vm.page=if(vm.page==AppPage.CAPSULE_DETAIL)AppPage.CAPSULES else AppPage.PROFILE}){Icon(Icons.AutoMirrored.Filled.ArrowBack,"返回")}
+            !primary -> IconButton(onClick={
+                when(vm.page){
+                    AppPage.CAPSULE_DETAIL -> vm.page=AppPage.CAPSULES
+                    AppPage.SCENE_THEATER -> vm.closeTheaterToCapsule()
+                    AppPage.SCENE_SETUP,AppPage.BRANCH_TREE,AppPage.HANDBOOK -> vm.page=AppPage.CAPSULE_DETAIL
+                    else -> vm.page=AppPage.PROFILE
+                }
+            }){Icon(Icons.AutoMirrored.Filled.ArrowBack,"返回")}
         }
     })
 }

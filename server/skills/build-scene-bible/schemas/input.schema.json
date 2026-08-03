@@ -1,0 +1,1 @@
+{"type":"object","required":["request"],"properties":{"request":{"type":"string"},"relationship":{"type":"string"},"goal":{"type":"string"}}}

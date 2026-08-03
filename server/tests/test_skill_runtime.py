@@ -18,7 +18,27 @@ from skill_runtime import REGISTRY, SKILL_NAMES, coach, detect_intent, grade
 class SkillRuntimeTests(unittest.TestCase):
     def test_all_skills_load(self):
         self.assertEqual(set(SKILL_NAMES), set(REGISTRY))
-        self.assertEqual(15, len(REGISTRY))
+        self.assertEqual(22, len(REGISTRY))
+
+    def test_theater_turn_keeps_role_state_and_branch_metadata(self) -> None:
+        response = coach({
+            "text": "Dad, I'm worried about your health. Would you be open to talking about it?",
+            "rehearsalState": {
+                "active": True, "stage": "theater", "role": "爸爸", "goal": "温和劝父亲戒烟",
+                "turn": 2, "mode": "coached", "branchId": "branch-demo",
+                "parentNodeId": "1d8d4c4a-d2cd-47f9-b447-855614132222",
+                "sceneDefinition": {"roleName": "爸爸", "initialStance": "抗拒", "maxTurns": 8},
+            },
+        }, force_mock=True)
+        update = response["rehearsalUpdate"]
+        self.assertEqual("爸爸", update["role"])
+        self.assertEqual("branch-demo", update["branchId"])
+        self.assertEqual(3, update["sceneState"]["turn"])
+        self.assertIn("coachFeedback", update)
+        names = {item["name"] for item in response["skillTrace"]}
+        self.assertIn("perform-consistent-role", names)
+        self.assertIn("fork-conversation-path", names)
+        self.assertIn("synthesize-growing-handbook", names)
 
     def test_capsule_recall_returns_observable_assessment(self) -> None:
         response = coach({

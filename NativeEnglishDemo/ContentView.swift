@@ -26,7 +26,14 @@ struct ContentView: View {
         TabView(selection: $selectedTab) {
             NavigationStack {
                 Group {
-                    if viewModel.messages.isEmpty {
+                    if viewModel.theaterSurface == .setup {
+                        SceneSetupView(viewModel: viewModel, cancel: { viewModel.closeTheater() })
+                    } else if viewModel.theaterSurface == .theater {
+                        SceneTheaterView(viewModel: viewModel, close: {
+                            viewModel.closeTheater()
+                            selectedTab = 1
+                        })
+                    } else if viewModel.messages.isEmpty {
                         SceneLauncherHome(
                             viewModel: viewModel,
                             capsuleStore: capsuleStore,
@@ -41,9 +48,11 @@ struct ContentView: View {
                     }
                 }
                 .toolbar(.hidden, for: .navigationBar)
+                .toolbar(viewModel.theaterSurface == nil ? .visible : .hidden, for: .tabBar)
             }.tabItem { Label("场景", systemImage: "record.circle") }.tag(0)
             CapsuleListView(store: capsuleStore,
                 practice: { capsule in selectedTab = 0; viewModel.startPractice(capsule) },
+                practiceFromNode: { capsule, node in selectedTab = 0; viewModel.startPractice(capsule, from: node) },
                 transfer: { capsule in selectedTab = 0; viewModel.startTransfer(capsule) },
                 speak: { text in viewModel.player.speak([.init(language: "en-US", text: text)]) })
                 .tabItem { Label("胶囊", systemImage: "books.vertical.fill") }.tag(1)

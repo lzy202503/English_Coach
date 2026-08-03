@@ -48,6 +48,34 @@ struct LearningEvidence: Codable, Identifiable {
     let variation: String?
 }
 
+struct DialogueNode: Codable, Identifiable, Equatable {
+    let id: UUID
+    let parentNodeId: UUID?
+    let branchId: String
+    let turn: Int
+    let userText: String
+    let roleReply: String
+    let sceneState: SceneStateSnapshot
+    let feedback: CoachTurnFeedback?
+    let communicationEffect: String
+    var isKeyNode: Bool
+    var keyReason: String
+    let createdAt: Date
+}
+
+struct SceneHandbook: Codable, Equatable {
+    var storyline: [String]
+    var turningPoints: [String]
+    var reusableExpressions: [String]
+    var languageNotes: [String]
+    var responseStrategies: [String]
+    var referenceDialogue: [String]
+    var sourceNodeIds: [UUID]
+    var version: Int
+
+    static let empty = SceneHandbook(storyline: [], turningPoints: [], reusableExpressions: [], languageNotes: [], responseStrategies: [], referenceDialogue: [], sourceNodeIds: [], version: 0)
+}
+
 struct ScenarioCapsule: Codable, Identifiable {
     let id: UUID
     var title: String
@@ -68,10 +96,31 @@ struct ScenarioCapsule: Codable, Identifiable {
     var capabilityStage: CapabilityStage?
     var evidence: [LearningEvidence]?
     var successfulRehearsalTurns: Int?
+    var sceneDefinition: SceneDefinition?
+    var dialogueNodes: [DialogueNode]?
+    var handbook: SceneHandbook?
+    var activeNodeId: UUID?
 
     var summaryForRequest: CapsuleSummary { .init(id: id, title: title, summary: summary, expressions: expressions) }
     var effectiveStage: CapabilityStage { capabilityStage ?? .captured }
     var nextAction: String { effectiveStage.nextAction }
+    var effectiveSceneDefinition: SceneDefinition {
+        sceneDefinition ?? SceneDefinition(
+            background: summary, roleName: ScenarioCapsule.roleName(for: relationship), relationship: relationship,
+            userGoal: goal, roleGoal: "维护自己的立场，同时对合理关切作出真实回应",
+            initialStance: "暂不接受，但愿意听完", hiddenFacts: [], maxTurns: 8
+        )
+    }
+    var effectiveNodes: [DialogueNode] { dialogueNodes ?? [] }
+    var effectiveHandbook: SceneHandbook { handbook ?? .empty }
+
+    private static func roleName(for relationship: String) -> String {
+        if relationship.contains("父") { return "爸爸" }
+        if relationship.contains("母") { return "妈妈" }
+        if relationship.contains("老板") || relationship.contains("上级") { return "上级" }
+        if relationship.contains("客户") { return "客户" }
+        return "对话对象"
+    }
 }
 
 @MainActor
@@ -115,7 +164,12 @@ final class CapsuleStore: ObservableObject {
             learningPoints: proposal.learningPoints, strategy: proposal.strategy, tags: proposal.tags,
             sourceText: sourceText, createdAt: Date(), updatedAt: Date(), mastery: 0,
             rehearsalCount: 0, review: .init(), capabilityStage: .captured,
-            evidence: [], successfulRehearsalTurns: 0
+            evidence: [], successfulRehearsalTurns: 0,
+            sceneDefinition: SceneDefinition(
+                background: proposal.summary, roleName: roleName(for: proposal.relationship), relationship: proposal.relationship,
+                userGoal: proposal.goal, roleGoal: "维护自己的立场，同时对合理关切作出真实回应",
+                initialStance: "暂不接受，但愿意听完", hiddenFacts: [], maxTurns: 8
+            ), dialogueNodes: [], handbook: .empty, activeNodeId: nil
         )
         capsules.insert(value, at: 0); persist(); return value
     }
@@ -131,6 +185,49 @@ final class CapsuleStore: ObservableObject {
     func updateReview(_ id: UUID, state: CapsuleReviewState) {
         guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
         capsules[index].review = state
+        capsules[index].updatedAt = Date(); persist()
+    }
+
+    func updateSceneDefinition(_ id: UUID, definition: SceneDefinition) {
+        guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
+        capsules[index].sceneDefinition = definition
+        capsules[index].updatedAt = Date()
+        persist()
+    }
+
+    func recordSceneTurn(_ capsuleID: UUID, node: DialogueNode) {
+        guard let index = capsules.firstIndex(where: { $0.id == capsuleID }) else { return }
+        guard !(capsules[index].dialogueNodes ?? []).contains(where: { $0.id == node.id }) else { return }
+        var nodes = capsules[index].dialogueNodes ?? []
+        nodes.append(node)
+        var handbook = capsules[index].handbook ?? .empty
+        let roleName = capsules[index].effectiveSceneDefinition.roleName
+        let storyStep = "第\(node.turn)轮：你说“\(node.userText)”；\(roleName)回应“\(node.roleReply)”；态度变为\(node.sceneState.stance)。"
+        handbook.storyline = uniqueTail(handbook.storyline + [storyStep], limit: 24)
+        if node.isKeyNode, !node.keyReason.isEmpty { handbook.turningPoints = uniqueTail(handbook.turningPoints + [node.keyReason], limit: 12); handbook.responseStrategies = uniqueTail(handbook.responseStrategies + [node.keyReason], limit: 16) }
+        if let feedback = node.feedback {
+            if !feedback.improved.isEmpty { handbook.reusableExpressions = uniqueTail(handbook.reusableExpressions + [feedback.improved], limit: 30) }
+            if !feedback.explanationChinese.isEmpty { handbook.languageNotes = uniqueTail(handbook.languageNotes + ["\(feedback.category.isEmpty ? "表达" : feedback.category)：\(feedback.explanationChinese)"], limit: 30) }
+        }
+        let referenceLine = node.feedback.flatMap { $0.improved.isEmpty ? nil : $0.improved } ?? node.userText
+        handbook.referenceDialogue = Array((handbook.referenceDialogue + ["You: \(referenceLine)", "\(roleName): \(node.roleReply)"]).suffix(24))
+        handbook.sourceNodeIds = Array((handbook.sourceNodeIds + [node.id]).reduce(into: [UUID]()) { if !$0.contains($1) { $0.append($1) } }.suffix(50))
+        handbook.version += 1
+        capsules[index].dialogueNodes = nodes
+        capsules[index].handbook = handbook
+        capsules[index].activeNodeId = node.id
+        capsules[index].updatedAt = Date()
+        persist()
+    }
+
+    func markNodeForReplay(_ capsuleID: UUID, nodeID: UUID) {
+        guard let index = capsules.firstIndex(where: { $0.id == capsuleID }) else { return }
+        capsules[index].dialogueNodes = (capsules[index].dialogueNodes ?? []).map { node in
+            guard node.id == nodeID else { return node }
+            var changed = node; changed.isKeyNode = true
+            if changed.keyReason.isEmpty { changed.keyReason = "用户标记为稍后重练" }
+            return changed
+        }
         capsules[index].updatedAt = Date(); persist()
     }
 
@@ -167,7 +264,7 @@ final class CapsuleStore: ObservableObject {
 
     func exportURL() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("scenario-capsules.json")
-        try encoder.encode(Envelope(schemaVersion: 3, profile: profile, capsules: capsules)).write(to: url, options: .atomic)
+        try encoder.encode(Envelope(schemaVersion: 4, profile: profile, capsules: capsules)).write(to: url, options: .atomic)
         return url
     }
 
@@ -177,8 +274,22 @@ final class CapsuleStore: ObservableObject {
     }
 
     private func persist() {
-        guard let data = try? encoder.encode(Envelope(schemaVersion: 3, profile: profile, capsules: capsules)) else { return }
+        guard let data = try? encoder.encode(Envelope(schemaVersion: 4, profile: profile, capsules: capsules)) else { return }
         try? data.write(to: fileURL, options: .atomic)
+    }
+
+    private func roleName(for relationship: String) -> String {
+        if relationship.contains("父") { return "爸爸" }
+        if relationship.contains("母") { return "妈妈" }
+        if relationship.contains("老板") || relationship.contains("上级") { return "上级" }
+        if relationship.contains("客户") { return "客户" }
+        return "对话对象"
+    }
+
+    private func uniqueTail(_ values: [String], limit: Int) -> [String] {
+        var result: [String] = []
+        for value in values where !value.isEmpty && !result.contains(value) { result.append(value) }
+        return Array(result.suffix(limit))
     }
 }
 

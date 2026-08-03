@@ -1,0 +1,1 @@
+{"type":"object","required":["capsuleId","parentNodeId","path","snapshot"],"properties":{"capsuleId":{"type":"string"},"parentNodeId":{"type":"string"},"path":{"type":"array"},"snapshot":{"type":"object"}}}

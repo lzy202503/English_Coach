@@ -1,6 +1,15 @@
 package com.example.nativeenglish
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -9,18 +18,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.time.Instant
 
@@ -69,7 +83,9 @@ fun CapsuleDetailScreen(vm:MainViewModel){
         GuideCard("我想练会"){
             InfoLine("当前能力",capsule.capabilityStage.label)
             Text("下一步只练一件事：${capsule.nextAction}",color=Color.Gray)
-            Button(onClick={vm.practiceCapsule(capsule)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.PlayArrow,null);Spacer(Modifier.width(6.dp));Text("开始三轮变式演练")}
+            Button(onClick={vm.prepareTheater(capsule)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.TheaterComedy,null);Spacer(Modifier.width(6.dp));Text("进入实战小剧场")}
+            OutlinedButton(onClick={vm.openBranchTree(capsule)},modifier=Modifier.fillMaxWidth()){Text("查看剧情分支（${capsule.dialogueNodes.count { it.isKeyNode }}个关键点）")}
+            OutlinedButton(onClick={vm.openHandbook(capsule)},modifier=Modifier.fillMaxWidth()){Text("打开自生长沟通手册")}
             OutlinedButton(onClick={vm.transferCapsule(capsule)},modifier=Modifier.fillMaxWidth()){Text("换一个条件，练习迁移")}
             TextButton(onClick={confirmUse=true},modifier=Modifier.fillMaxWidth()){Text("我已经在真实交流中用过")}
         }
@@ -79,6 +95,223 @@ fun CapsuleDetailScreen(vm:MainViewModel){
     }
     if(confirmDelete)AlertDialog(onDismissRequest={confirmDelete=false},title={Text("删除这个场景胶囊？")},text={Text("删除后只能通过之前导出的JSON恢复。")},dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}},confirmButton={Button(onClick={vm.knowledge.delete(capsule.id);vm.selectedCapsule=null;vm.page=AppPage.CAPSULES}){Text("删除")}})
     if(confirmUse)AlertDialog(onDismissRequest={confirmUse=false},title={Text("记录一次真实使用")},text={OutlinedTextField(useNote,{useNote=it},label={Text("结果或困难（可选）")})},dismissButton={TextButton(onClick={confirmUse=false}){Text("取消")}},confirmButton={Button(onClick={vm.confirmRealUse(capsule,useNote);confirmUse=false}){Text("确认记录")}})
+}
+
+@Composable
+fun SceneSetupScreen(vm: MainViewModel) {
+    val capsule = vm.selectedCapsule ?: return
+    var definition by remember(capsule.id) { mutableStateOf(vm.theaterDefinition ?: capsule.sceneDefinition) }
+    var editing by remember(capsule.id) { mutableStateOf(false) }
+    fun update(value: SceneDefinition) { definition = value; vm.updateTheaterDefinition(value) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GuideCard("这次小剧场") {
+            Text(definition.background, fontWeight = FontWeight.SemiBold)
+            InfoLine("你和谁练", "${definition.roleName} · ${definition.relationship}")
+            InfoLine("你的目标", definition.userGoal)
+            InfoLine("角色立场", definition.initialStance)
+            Text("最长 ${definition.maxTurns} 轮；目标达成、明确失败或剧情自然收束时会提前结束。", fontSize = 12.sp, color = Color.Gray)
+            TextButton(onClick = { editing = !editing }) { Text(if (editing) "收起场景设置" else "需要时修改场景设置") }
+            if (editing) {
+                Text("只需修改真正影响剧情的内容。", color = Color.Gray, fontSize = 13.sp)
+                OutlinedTextField(definition.background, { update(definition.copy(background = it)) }, label = { Text("背景") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(definition.roleName, { update(definition.copy(roleName = it)) }, label = { Text("AI扮演") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(definition.relationship, { update(definition.copy(relationship = it)) }, label = { Text("你们的关系") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(definition.userGoal, { update(definition.copy(userGoal = it)) }, label = { Text("你的沟通目标") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(definition.roleGoal, { update(definition.copy(roleGoal = it)) }, label = { Text("角色自己的目标") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(definition.initialStance, { update(definition.copy(initialStance = it)) }, label = { Text("角色初始态度") }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        Text("选择这一次怎么练", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        RehearsalMode.entries.forEach { mode ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable { vm.startTheater(mode) },
+                shape = RoundedCornerShape(18.dp), color = if (mode == RehearsalMode.immersion) Color(0xFFEEF4FF) else Color(0xFFFFF3E8),
+                tonalElevation = 1.dp
+            ) {
+                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (mode == RehearsalMode.immersion) Icons.Default.TheaterComedy else Icons.Default.School, null, tint = if (mode == RehearsalMode.immersion) Color(0xFF2563EB) else Color(0xFFD46618))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) { Text(mode.label, fontWeight = FontWeight.Bold, fontSize = 17.sp); Text(mode.subtitle, color = Color.Gray, fontSize = 13.sp) }
+                    Icon(Icons.Default.ChevronRight, "开始")
+                }
+            }
+        }
+        Text("每次进入都重新选择；演练中可以切换，不会清空剧情。", color = Color.Gray, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun SceneTheaterScreen(vm: MainViewModel) {
+    val capsule = vm.selectedCapsule ?: return
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) vm.toggleRecording() else vm.error = "请允许麦克风权限，仍可使用文字输入。"
+    }
+    val currentNodes = capsule.dialogueNodes.filter { it.branchId == (vm.rehearsal?.branchId ?: "main") }
+    Column(Modifier.fillMaxSize().background(Color(0xFFF4F1ED))) {
+        Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("你和${vm.rehearsal?.role ?: capsule.sceneDefinition.roleName}", fontWeight = FontWeight.Bold); Text("目标：${vm.rehearsal?.goal ?: capsule.goal}", fontSize = 12.sp, color = Color.Gray, maxLines = 2) }
+                TextButton(onClick = vm::endTheater) { Text("结束并复盘") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RehearsalMode.entries.forEach { mode -> FilterChip(selected = vm.theaterMode == mode, onClick = { vm.switchTheaterMode(mode) }, label = { Text(mode.label) }) }
+            }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFFFF9E9)) {
+                    Text("${capsule.sceneDefinition.background}\n角色初始态度：${capsule.sceneDefinition.initialStance}", Modifier.padding(14.dp), fontSize = 13.sp, color = Color(0xFF665A3A))
+                }
+            }
+            items(vm.messages.filterNot { it.user && it.text.contains("SCENE_START") }, key = { it.id }) { message ->
+                if (message.user) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Text(message.text, Modifier.widthIn(max = 290.dp).background(Color(0xFF2563EB), RoundedCornerShape(18.dp)).padding(14.dp), color = Color.White) }
+                } else {
+                    val update = message.response?.rehearsalUpdate
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!update?.aiTurn.isNullOrBlank()) {
+                            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(capsule.sceneDefinition.roleName, fontSize = 12.sp, color = Color.Gray)
+                                    Text(update?.aiTurn.orEmpty(), fontSize = 17.sp)
+                                    Text("态度：${update?.sceneState?.stance ?: "保持设定"} · 进展 ${update?.sceneState?.goalProgress ?: 0}/100", fontSize = 11.sp, color = Color.Gray)
+                                }
+                            }
+                        }
+                        if (vm.theaterMode == RehearsalMode.coached && update?.coachFeedback != null) {
+                            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFEAF2FF)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("教练提示 · ${update.coachFeedback.category}", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB), fontSize = 13.sp)
+                                    if (update.coachFeedback.improved.isNotBlank() && update.coachFeedback.improved != update.coachFeedback.original) Text(update.coachFeedback.improved, fontWeight = FontWeight.SemiBold)
+                                    Text(update.coachFeedback.explanationChinese, color = Color.DarkGray, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (vm.isThinking) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("角色正在回应…") } }
+            if (currentNodes.isNotEmpty() && !vm.theaterCompleted) item {
+                TextButton(onClick = { vm.knowledge.markNodeForReplay(capsule.id, currentNodes.last().id) }) { Text("标记上一轮，稍后从这里重练") }
+            }
+            if (vm.theaterCompleted) item {
+                GuideCard("本次小剧场已收束") {
+                    Text(vm.rehearsal?.endingDecision?.reason.orEmpty().ifBlank { "现在可以查看剧情路线和完整语言复盘。" })
+                    Button(onClick = { vm.openBranchTree(vm.selectedCapsule ?: capsule) }, modifier = Modifier.fillMaxWidth()) { Text("查看剧情分支") }
+                    OutlinedButton(onClick = { vm.openHandbook(vm.selectedCapsule ?: capsule) }, modifier = Modifier.fillMaxWidth()) { Text("打开沟通手册") }
+                }
+            }
+        }
+        if (!vm.theaterCompleted) {
+            Row(Modifier.fillMaxWidth().background(Color.White).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(text, { text = it }, placeholder = { Text("用英语回应角色…") }, modifier = Modifier.weight(1f), maxLines = 4)
+                IconButton(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.toggleRecording() else permission.launch(Manifest.permission.RECORD_AUDIO)
+                }) { Icon(if (vm.isRecording) Icons.Default.StopCircle else Icons.Default.Mic, "语音输入", tint = if (vm.isRecording) Color.Red else Color(0xFF2563EB)) }
+                IconButton(onClick = { if (text.isNotBlank()) { vm.send(text); text = "" } }, enabled = text.isNotBlank() && !vm.isThinking) { Icon(Icons.AutoMirrored.Filled.Send, "发送") }
+            }
+            LaunchedEffect(vm.draft) { if (vm.draft.isNotBlank()) text = vm.draft }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun BranchTreeScreen(vm: MainViewModel) {
+    val capsule = vm.selectedCapsule ?: return
+    var selected by remember { mutableStateOf<DialogueNode?>(null) }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var translation by remember { mutableStateOf(Offset.Zero) }
+    val transform = rememberTransformableState { zoom, pan, _ -> scale = (scale * zoom).coerceIn(.65f, 1.8f); translation += pan }
+    val nodes = capsule.dialogueNodes.sortedWith(compareBy<DialogueNode> { it.turn }.thenBy { it.createdAt })
+    val lanes = nodes.map { it.branchId }.distinct().ifEmpty { listOf("main") }
+    if (nodes.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("完成一次小剧场后，这里会长出第一条剧情路线。", color = Color.Gray) }
+        return
+    }
+    val positions = nodes.mapIndexed { index, node -> node.id to Pair((24 + lanes.indexOf(node.branchId) * 230).dp, (24 + index * 150).dp) }.toMap()
+    val width = (lanes.size * 230 + 40).coerceAtLeast(360).dp
+    val height = (nodes.size * 150 + 80).coerceAtLeast(560).dp
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxSize().background(Color(0xFFF5F6FA)).transformable(transform)) {
+        Box(Modifier.size(width, height).graphicsLayer(scaleX = scale, scaleY = scale, translationX = translation.x, translationY = translation.y)) {
+            Canvas(Modifier.matchParentSize()) {
+                nodes.forEach { node ->
+                    val child = positions[node.id] ?: return@forEach
+                    val parent = node.parentNodeId?.let(positions::get) ?: return@forEach
+                    with(density) {
+                        drawLine(Color(0xFF9AA7BD), Offset(parent.first.toPx() + 100.dp.toPx(), parent.second.toPx() + 96.dp.toPx()), Offset(child.first.toPx() + 100.dp.toPx(), child.second.toPx()), strokeWidth = 3.dp.toPx())
+                    }
+                }
+            }
+            nodes.forEach { node ->
+                val position = positions.getValue(node.id)
+                Surface(
+                    modifier = Modifier.offset(position.first, position.second).width(200.dp).clickable { selected = node },
+                    shape = RoundedCornerShape(16.dp), color = if (node.isKeyNode) Color(0xFFFFF4D6) else Color.White,
+                    shadowElevation = 2.dp
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("第${node.turn}轮 · ${if (node.branchId == "main") "主路线" else "新分支"}", color = Color(0xFF2563EB), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(node.userText, maxLines = 2, fontWeight = FontWeight.SemiBold)
+                        Text("→ ${node.sceneState.stance}", maxLines = 1, color = Color.Gray, fontSize = 12.sp)
+                        if (node.isKeyNode) Text("关键练习点", color = Color(0xFFB76B00), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        Surface(Modifier.align(Alignment.TopEnd).padding(12.dp), shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .92f)) {
+            Text("双指缩放 · 拖动查看", Modifier.padding(horizontal = 10.dp, vertical = 7.dp), fontSize = 12.sp, color = Color.Gray)
+        }
+    }
+    selected?.let { node ->
+        ModalBottomSheet(onDismissRequest = { selected = null }) {
+            Column(Modifier.padding(20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("第${node.turn}轮", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("你说：${node.userText}")
+                Text("${capsule.sceneDefinition.roleName}：${node.roleReply}", color = Color.DarkGray)
+                node.feedback?.let { feedback -> Text("推荐：${feedback.improved}", color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold); Text(feedback.explanationChinese, fontSize = 13.sp, color = Color.Gray) }
+                if (node.keyReason.isNotBlank()) Text("为什么值得重练：${node.keyReason}", fontSize = 13.sp)
+                Button(onClick = { selected = null; vm.prepareTheater(capsule, node) }, modifier = Modifier.fillMaxWidth()) { Text("从这里重新回答") }
+                OutlinedButton(onClick = { vm.player.speak(listOf(SpokenSegment("en-US", node.feedback?.improved?.ifBlank { node.userText } ?: node.userText))) }, modifier = Modifier.fillMaxWidth()) { Text("听推荐表达") }
+            }
+        }
+    }
+}
+
+@Composable
+fun HandbookScreen(vm: MainViewModel) {
+    val capsule = vm.selectedCapsule ?: return
+    val handbook = capsule.handbook
+    var recommended by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!recommended, { recommended = false }, { Text("我的实战") })
+            FilterChip(recommended, { recommended = true }, { Text("推荐范例") })
+        }
+        if (recommended) {
+            GuideCard("优化后的参考对话") {
+                val dialogue = handbook.referenceDialogue.ifEmpty { capsule.expressions.flatMap { listOf("You: $it", "${capsule.sceneDefinition.roleName}: …") } }
+                dialogue.forEach { Text(it) }
+            }
+        } else {
+            GuideCard("剧情发展") { handbook.storyline.ifEmpty { listOf("完成小剧场后自动整理剧情脉络。") }.forEach { Text("• $it") } }
+            GuideCard("关键转折") { handbook.turningPoints.ifEmpty { listOf("尚未形成关键分支。") }.forEach { Text("• $it") } }
+            GuideCard("你的原话与优化") {
+                capsule.dialogueNodes.takeLast(8).forEach { node ->
+                    Text("你说：${node.userText}", fontSize = 13.sp)
+                    node.feedback?.improved?.takeIf { it != node.userText }?.let { Text("推荐：$it", color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold) }
+                    node.feedback?.explanationChinese?.let { Text(it, color = Color.Gray, fontSize = 12.sp) }
+                    HorizontalDivider()
+                }
+            }
+            GuideCard("可复用表达") { (handbook.reusableExpressions + capsule.expressions).distinct().take(12).forEach { Text("• $it") } }
+            GuideCard("语言与应对策略") { (handbook.languageNotes + handbook.responseStrategies + capsule.learningPoints).distinct().take(16).forEach { Text("• $it") } }
+        }
+        Text("手册 v${handbook.version} · 所有新增内容都来自已保存的对话节点。", color = Color.Gray, fontSize = 11.sp)
+    }
 }
 
 @Composable

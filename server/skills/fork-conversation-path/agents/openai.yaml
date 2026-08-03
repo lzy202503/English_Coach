@@ -1,0 +1,4 @@
+interface:
+  display_name: "fork-conversation-path"
+  short_description: "Govern fork-conversation-path for scene learning"
+  default_prompt: "Use $fork-conversation-path to govern this scene-learning step."

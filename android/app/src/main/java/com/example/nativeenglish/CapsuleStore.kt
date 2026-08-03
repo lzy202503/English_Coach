@@ -29,7 +29,13 @@ class CapsuleStore(context: Context) {
             title = proposal.title, summary = proposal.summary, category = proposal.category,
             relationship = proposal.relationship, goal = proposal.goal, expressions = proposal.expressions,
             learningPoints = proposal.learningPoints, strategy = proposal.strategy, tags = proposal.tags,
-            sourceText = sourceText
+            sourceText = sourceText,
+            sceneDefinition = SceneDefinition(
+                background = proposal.summary, roleName = roleNameFor(proposal.relationship),
+                relationship = proposal.relationship, userGoal = proposal.goal,
+                roleGoal = "维护自己的立场，同时对合理关切作出真实回应",
+                initialStance = "暂不接受，但愿意听完", hiddenFacts = emptyList(), maxTurns = 8
+            )
         ) else existing.copy(
             summary = proposal.summary.ifBlank { existing.summary },
             expressions = (existing.expressions + proposal.expressions).distinct(),
@@ -55,6 +61,51 @@ class CapsuleStore(context: Context) {
     fun markRehearsed(id: String) {
         val index = capsules.indexOfFirst { it.id == id }
         if (index >= 0) capsules[index] = capsules[index].copy(rehearsalCount = capsules[index].rehearsalCount + 1, updatedAt = Instant.now().toString())
+        persist()
+    }
+
+    fun updateSceneDefinition(id: String, definition: SceneDefinition) {
+        val index = capsules.indexOfFirst { it.id == id }
+        if (index < 0) return
+        capsules[index] = capsules[index].copy(sceneDefinition = definition, updatedAt = Instant.now().toString())
+        persist()
+    }
+
+    fun recordSceneTurn(id: String, node: DialogueNode) {
+        val index = capsules.indexOfFirst { it.id == id }
+        if (index < 0 || capsules[index].dialogueNodes.any { it.id == node.id }) return
+        val current = capsules[index]
+        val feedbackExpression = node.feedback?.improved?.takeIf { it.isNotBlank() }
+        val languageNote = node.feedback?.takeIf { it.explanationChinese.isNotBlank() }?.let {
+            "${it.category.ifBlank { "表达" }}：${it.explanationChinese}"
+        }
+        val storyStep = "第${node.turn}轮：你说“${node.userText}”；${current.sceneDefinition.roleName}回应“${node.roleReply}”；态度变为${node.sceneState.stance}。"
+        val handbook = current.handbook.copy(
+            storyline = (current.handbook.storyline + storyStep).distinct().takeLast(24),
+            turningPoints = (current.handbook.turningPoints + listOfNotNull(node.keyReason.takeIf { node.isKeyNode && it.isNotBlank() })).distinct().takeLast(12),
+            reusableExpressions = (current.handbook.reusableExpressions + listOfNotNull(feedbackExpression)).distinct().takeLast(30),
+            languageNotes = (current.handbook.languageNotes + listOfNotNull(languageNote)).distinct().takeLast(30),
+            responseStrategies = (current.handbook.responseStrategies + listOfNotNull(node.keyReason.takeIf { node.isKeyNode })).distinct().takeLast(16),
+            referenceDialogue = (current.handbook.referenceDialogue + listOf("You: ${feedbackExpression ?: node.userText}", "${current.sceneDefinition.roleName}: ${node.roleReply}")).takeLast(24),
+            sourceNodeIds = (current.handbook.sourceNodeIds + node.id).distinct().takeLast(50),
+            version = current.handbook.version + 1
+        )
+        capsules[index] = current.copy(
+            dialogueNodes = current.dialogueNodes + node, handbook = handbook, activeNodeId = node.id,
+            updatedAt = Instant.now().toString()
+        )
+        persist()
+    }
+
+    fun markNodeForReplay(capsuleId: String, nodeId: String) {
+        val index = capsules.indexOfFirst { it.id == capsuleId }
+        if (index < 0) return
+        val current = capsules[index]
+        capsules[index] = current.copy(
+            dialogueNodes = current.dialogueNodes.map { node ->
+                if (node.id == nodeId) node.copy(isKeyNode = true, keyReason = node.keyReason.ifBlank { "用户标记为稍后重练" }) else node
+            }, updatedAt = Instant.now().toString()
+        )
         persist()
     }
 
@@ -92,7 +143,7 @@ class CapsuleStore(context: Context) {
 
     fun updateProfile(value: LearnerProfile) { profile = value; persistProfile() }
 
-    fun exportJson(): String = JSONObject().put("schemaVersion", 3).put("profile", profileJson(profile))
+    fun exportJson(): String = JSONObject().put("schemaVersion", 4).put("profile", profileJson(profile))
         .put("capsules", JSONArray(capsules.map(ScenarioCapsule::toJson))).toString(2)
 
     private fun persist() { prefs.edit().putString("capsules", JSONArray(capsules.map(ScenarioCapsule::toJson)).toString()).apply() }
@@ -103,4 +154,12 @@ class CapsuleStore(context: Context) {
         val j = JSONObject(prefs.getString("profile", "{}") ?: "{}")
         LearnerProfile(j.optString("level", "A2-B1"), j.optString("englishVariant", "美式英语"), j.optString("explanationLanguage", "中文为主"), j.optInt("dailyGoal", 5))
     }.getOrDefault(LearnerProfile())
+
+    private fun roleNameFor(relationship: String): String = when {
+        relationship.contains("父") -> "爸爸"
+        relationship.contains("母") -> "妈妈"
+        relationship.contains("老板") || relationship.contains("上级") -> "上级"
+        relationship.contains("客户") -> "客户"
+        else -> "对话对象"
+    }
 }

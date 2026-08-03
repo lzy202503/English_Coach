@@ -1,0 +1,1 @@
+{"type":"object","required":["emotion","stance","goalProgress","unresolvedConflict","turn","status"],"properties":{"emotion":{"type":"string"},"stance":{"type":"string"},"goalProgress":{"type":"integer","minimum":0,"maximum":100},"unresolvedConflict":{"type":"string"},"turn":{"type":"integer"},"status":{"enum":["continuing","achieved","failed","closed"]}}}

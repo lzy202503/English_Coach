@@ -42,21 +42,54 @@ struct MockRewriteService: RewriteServing {
         try await Task.sleep(for: .milliseconds(450))
         let source = request.transcript
         if let state = request.rehearsalState, state.active {
-            let isSetup = (state.turn ?? 0) == 0 && (source.contains("开始三轮") || source.contains("生成迁移任务"))
+            let isSetup = source.contains("开始三轮") || source.contains("开始小剧场") || source.contains("SCENE_START") || source.contains("生成迁移任务")
             let passed: Bool? = isSetup ? nil : source.split(whereSeparator: { !$0.isLetter }).filter { $0.first?.isASCII == true }.count >= 4
-            let nextTurn = passed == true ? min(3, (state.turn ?? 0) + 1) : (state.turn ?? 0)
-            let completed = passed == true && (state.stage != "rehearsal" || nextTurn >= 3)
+            let nextTurn = passed == true ? (state.turn ?? 0) + 1 : (state.turn ?? 0)
+            let lower = source.lowercased()
+            let commanding = ["you must", "stop now", "have to stop"].contains(where: lower.contains)
+            let supportive = ["worried", "care about", "together", "help you", "consider"].contains(where: lower.contains)
+            let formIssue = lower.contains("i very worry") || lower.contains("i am worried about your health")
+            let polishedSource = formIssue ? "Dad, I'm really worried about your health." : source
+            let scene = state.sceneDefinition ?? SceneDefinition(background: "一次私下的家庭谈话", roleName: "爸爸", relationship: "成年子女与父亲", userGoal: state.goal, roleGoal: "维护自主决定权", initialStance: "暂不接受，但愿意听完", hiddenFacts: [], maxTurns: 8)
+            let previous = state.sceneState ?? SceneStateSnapshot(emotion: "平静", stance: scene.initialStance, goalProgress: 0, unresolvedConflict: "是否愿意采取戒烟行动", turn: state.turn ?? 0, status: "continuing")
+            let progress = isSetup || passed == false ? previous.goalProgress : min(100, previous.goalProgress + (supportive ? 30 : 12))
+            let status = progress >= 75 ? "achieved" : nextTurn >= scene.maxTurns ? "closed" : "continuing"
+            let completed = passed == true && (["recall", "transfer"].contains(state.stage) || status != "continuing")
             let variation = state.stage == "recall" ? nil : ["对方先不接受", "对方误解了你的意思", "对方提出新的条件"][min(nextTurn, 2)]
+            let roleReply: String? = isSetup ? "You said you wanted to talk about my smoking. What's on your mind?"
+                : state.stage == "recall" ? nil
+                : commanding ? "I know you mean well, but don't tell me what I have to do."
+                : status == "achieved" ? "All right. I can't promise it'll be easy, but I'll talk to a doctor and make a plan."
+                : nextTurn <= 1 ? "I know you’re worried, but quitting isn't as easy as you think."
+                : supportive ? "What kind of help do you think would actually make a difference?"
+                : "Do you mean you want me to stop immediately?"
+            let feedback: CoachTurnFeedback? = isSetup ? nil : .init(
+                original: source,
+                improved: commanding || passed == false ? "Dad, I'm really worried about your health. Would you consider quitting smoking?" : polishedSource,
+                category: commanding ? "语气" : passed == false ? "表达完整性" : formIssue ? "自然度与搭配" : "自然度",
+                explanationChinese: commanding ? "用 Would you consider…? 给对方回应空间，减少命令感。" : passed == false ? "先用完整英文保留核心意图。" : formIssue ? "口语里更常用 I'm worried；加 really 自然强化关心，health 是名词，healthy 是形容词。" : "这轮表达清楚，继续根据对方回应推进。",
+                priority: commanding || passed == false || formIssue ? "high" : "normal"
+            )
+            let isKey = !isSetup && (commanding || passed == false || [1, 2].contains(nextTurn))
             return RewriteResponse(intent: .practice,
-                coachReplyChinese: isSetup ? "我会连续改变一个条件。先直接回应对方，三轮结束后再集中反馈。" : (passed == true ? "你表达了核心意图，而且语气可以用于这个场景。" : "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。"),
+                coachReplyChinese: isSetup ? "小剧场已经开始。角色会根据你的回答自然推进剧情。" : (passed == true ? "你表达了核心意图，而且语气可以用于这个场景。" : "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。"),
                 originalText: source, naturalEnglish: nil, alternative: nil, naturalnessPoints: [], examples: [],
                 spokenSegments: [], needsClarification: false, suggestedActions: completed ? ["练习迁移"] : ["继续回应"],
                 contractVersion: 2, routeConfidence: 0.98,
                 rehearsalUpdate: .init(active: !completed, stage: state.stage, role: state.role, goal: state.goal,
-                    aiTurn: completed || state.stage == "recall" ? nil : "I know you’re worried, but I’ve tried before and it didn’t work.",
+                    aiTurn: roleReply,
                     debrief: isSetup ? nil : (passed == true ? "核心意图和语气可用。" : "请用完整英文再表达一次。"),
                     turn: nextTurn, passed: passed, completed: completed, variation: variation,
-                    referenceExpression: state.referenceExpression),
+                    referenceExpression: state.referenceExpression, mode: state.mode ?? .immersion,
+                    sceneDefinition: scene,
+                    sceneState: .init(emotion: commanding ? "防御" : supportive ? "愿意继续谈" : previous.emotion,
+                        stance: commanding ? "更抗拒" : progress >= 45 ? "开始考虑" : previous.stance,
+                        goalProgress: progress, unresolvedConflict: progress < 75 ? "如何把关心转化为可执行的戒烟计划" : "",
+                        turn: nextTurn, status: status),
+                    coachFeedback: feedback,
+                    branchSignal: .init(isKey: isKey, reason: isKey ? "这一选择明显改变了角色态度，适合从这里尝试另一种回应。" : "", suggestedAlternatives: isKey ? ["先表达担心", "提出一起寻找帮助"] : []),
+                    endingDecision: .init(status: status, reason: status == "achieved" ? "沟通目标已形成可执行承诺" : status == "closed" ? "达到八轮软上限，自然收束" : "冲突仍可继续推进", canRecover: false),
+                    parentNodeId: state.parentNodeId, branchId: state.branchId ?? "main"),
                 skillTrace: [.init(name: "assess-learner-performance", version: "local-mock", status: "applied")],
                 metrics: .init(providerMs: 0, totalMs: 450, model: "mock", inputTokens: nil, outputTokens: nil),
                 warnings: ["这是 Mock 返回，仅验证学习链路。"])
@@ -190,10 +223,12 @@ struct DirectLLMRewriteService: RewriteServing {
 
         Requested tone: \(payload.tone.rawValue)
         Current user input: \(payload.transcript)
-        Active learning state: \(payload.rehearsalState.map { "activity=\($0.stage), turn=\($0.turn ?? 0), goal=\($0.goal), variation=\($0.variation ?? "none"), reference=\($0.referenceExpression ?? "none")" } ?? "none")
+        Active learning state: \(payload.rehearsalState.map { "activity=\($0.stage), mode=\($0.mode?.rawValue ?? "immersion"), turn=\($0.turn ?? 0), goal=\($0.goal), variation=\($0.variation ?? "none"), branch=\($0.branchId ?? "main"), scene=\(String(describing: $0.sceneDefinition)), state=\(String(describing: $0.sceneState))" } ?? "none")
 
         When Active learning state is not none, evaluate observable learner performance. In rehearsalUpdate also return
-        turn, passed (null for an AI setup command), completed, variation, and referenceExpression. Never award
+        turn, passed (null for an AI setup command), completed, variation, referenceExpression, mode,
+        sceneDefinition, sceneState, coachFeedback, branchSignal, endingDecision, parentNodeId, and branchId.
+        Put only the in-character response in aiTurn; never mix teaching into role reply. Never award
         progress for viewing, copying, time spent, or self-rating. Give at most one highest-priority correction.
         """
         return try await perform(prompt: prompt, includeResponseFormat: true)

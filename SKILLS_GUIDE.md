@@ -2,7 +2,7 @@
 
 本项目的 Skill 不是给开发 Codex 临时参考的提示词，而是产品运行时的一部分。后端启动时读取并校验 `server/skills/` 下的全部包，把适用 Skill 的规则交给模型，同时在响应的 `skillTrace` 中留下可观测记录。
 
-## 15 个 Skill
+## 22 个 Skill
 
 | 环节 | Skill | 解决的问题 |
 |---|---|---|
@@ -16,6 +16,13 @@
 | 演练 | `direct-scenario-rehearsal` | 管理示范、引导、独立演练和复盘的角色状态 |
 | 迁移 | `generate-transfer-practice` | 保留语言功能、改变一个场景变量，验证真正掌握 |
 | 学习证据 | `assess-learner-performance` | 只用主动回忆、变式应答和迁移表现判断通过，一次纠正一个最高优先问题 |
+| 场景圣经 | `build-scene-bible` | 把胶囊扩成背景、双方目标、初始立场、隐藏事实与结束条件 |
+| 角色表演 | `perform-consistent-role` | 让AI以角色而非教练身份回应，维持人物目标、知识边界和语气 |
+| 状态更新 | `update-scene-state` | 每轮更新情绪、立场、目标进度、未解冲突和结束状态 |
+| 分支识别 | `detect-learning-branch` | 识别语言错误、语用选择或剧情转折是否值得回到该节点重练 |
+| 路径分叉 | `fork-conversation-path` | 从父节点建立新路线，禁止覆盖或改写已发生历史 |
+| 手册合成 | `synthesize-growing-handbook` | 依据节点来源累积剧情、原话/优化、策略、表达和参考对话 |
+| 分支比较 | `compare-branch-outcomes` | 比较不同说法如何改变角色反应与沟通结果，而非只判一句对错 |
 | 发音 | `govern-pronunciation-feedback` | 只依据实际可用的转写/音频证据给反馈，避免伪精确打分 |
 | 胶囊 | `curate-scenario-capsule` | 提炼并合并自生长沟通手册，始终要求用户确认 |
 | 边界 | `guard-communication-boundary` | 阻止欺骗、操纵、危险建议和越界人生咨询 |
@@ -30,7 +37,7 @@ flowchart LR
     B --> C["路由 + 混输理解"]
     C --> D["意义/隐私/边界预检"]
     D --> E["英文形式 + 关系语用 + 学习者难度"]
-    E --> F["演练/学习证据/迁移/胶囊（按需）"]
+    E --> F["场景圣经/角色/状态/分支/学习证据（按需）"]
     F --> G["双语响应组合"]
     G --> H["意义与契约终检"]
     H --> I["气泡、朗读、指标、Skill Trace"]

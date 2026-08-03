@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-enum class AppPage { CHAT, CAPSULES, CAPSULE_DETAIL, REVIEW, PROFILE, SETTINGS, METRICS, AUTO_TESTS, MANUAL_TESTS }
+enum class AppPage { CHAT, CAPSULES, CAPSULE_DETAIL, SCENE_SETUP, SCENE_THEATER, BRANCH_TREE, HANDBOOK, REVIEW, PROFILE, SETTINGS, METRICS, AUTO_TESTS, MANUAL_TESTS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val config = ConfigurationStore(app)
@@ -45,8 +45,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var pendingProposal by mutableStateOf<Pair<String, CapsuleProposal>?>(null)
     var rehearsal by mutableStateOf<RehearsalUpdate?>(null)
     var learningPrompt by mutableStateOf<String?>(null)
+    var theaterMode by mutableStateOf(RehearsalMode.immersion)
+    var theaterDefinition by mutableStateOf<SceneDefinition?>(null)
+    var theaterCompleted by mutableStateOf(false)
     private var learningCapsuleId: String? = null
     private var learningActivity: String? = null
+    private var theaterParentNodeId: String? = null
+    private var theaterCurrentNodeId: String? = null
+    private var theaterBranchId: String = "main"
     var pendingManual by mutableStateOf<Pair<TestCase, RewriteResponse?>?>(null)
     var lastManualSeconds by mutableStateOf(0.0)
     private var lastManualLlmSeconds=0.0
@@ -92,6 +98,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val llm = (System.nanoTime() - start) / 1e9
                 messages += ConversationMessage(user = false, text = response.coachReplyChinese, response = response)
                 rehearsal = response.rehearsalUpdate
+                if (learningActivity == "theater") {
+                    response.rehearsalUpdate?.let { update ->
+                        if (update.passed != null && update.sceneState != null && !update.aiTurn.isNullOrBlank()) {
+                            val capsuleId = learningCapsuleId
+                            if (capsuleId != null) {
+                                val node = DialogueNode(
+                                    parentNodeId = theaterCurrentNodeId, branchId = theaterBranchId,
+                                    turn = update.turn, userText = clean, roleReply = update.aiTurn,
+                                    sceneState = update.sceneState, feedback = update.coachFeedback,
+                                    communicationEffect = update.endingDecision.reason,
+                                    isKeyNode = update.branchSignal.isKey, keyReason = update.branchSignal.reason
+                                )
+                                knowledge.recordSceneTurn(capsuleId, node)
+                                theaterCurrentNodeId = node.id
+                                selectedCapsule = knowledge.capsules.firstOrNull { it.id == capsuleId }
+                            }
+                        }
+                        theaterCompleted = update.completed || update.endingDecision.status != "continuing"
+                    }
+                }
                 response.rehearsalUpdate?.passed?.let { passed ->
                     val capsuleId = learningCapsuleId
                     val activity = learningActivity
@@ -113,7 +139,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (response.rehearsalUpdate?.completed == true) learningPrompt = null
                 response.capsuleProposal?.let { pendingProposal = clean to it }
                 evaluation.add(EvaluationRecord(transcript=clean,intent=response.intent.name,speechSeconds=speechSeconds,finalizationSeconds=finalization,llmSeconds=llm,totalSeconds=llm+finalization,success=true,error=null,mode=config.mode.title))
-                if (config.automaticPlayback) player.speak(response.spokenSegments)
+                if (config.automaticPlayback) {
+                    val roleTurn = response.rehearsalUpdate?.aiTurn
+                    if (learningActivity == "theater" && !roleTurn.isNullOrBlank()) player.speak(listOf(SpokenSegment("en-US", roleTurn)))
+                    else player.speak(response.spokenSegments)
+                }
             }.onFailure { failure ->
                 val llm = (System.nanoTime() - start) / 1e9; error = failure.message
                 messages += ConversationMessage(user=false,text="回答失败：${failure.message}",failed=true)
@@ -159,11 +189,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissPendingCapsule(){pendingProposal=null}
     fun openCapsule(capsule:ScenarioCapsule){selectedCapsule=capsule;page=AppPage.CAPSULE_DETAIL}
     fun practiceCapsule(capsule:ScenarioCapsule){
-        learningCapsuleId=capsule.id;learningActivity="rehearsal"
-        rehearsal=RehearsalUpdate(true,"rehearsal","AI扮演对话对象",capsule.goal,null,null,
-            turn=0,variation="对方先不接受",referenceExpression=capsule.expressions.firstOrNull())
-        page=AppPage.CHAT
-        send("开始三轮场景演练：${capsule.title}。请直接扮演对方，并在每轮改变一个条件；第三轮结束后再给一个最重要的反馈。")
+        prepareTheater(capsule)
     }
     fun recallCapsule(capsule:ScenarioCapsule, answer:String){
         val clean=answer.trim();if(clean.isBlank()){error="请先不看答案，输入或说出你记得的表达。";return}
@@ -197,6 +223,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         knowledge.recordEvidence(capsule.id,"realWorldUse",true,note.ifBlank{"用户确认已在真实交流中使用"})
         selectedCapsule=knowledge.capsules.firstOrNull{it.id==capsule.id}
     }
+    fun prepareTheater(capsule: ScenarioCapsule, parentNode: DialogueNode? = null) {
+        selectedCapsule = capsule
+        theaterDefinition = capsule.sceneDefinition
+        theaterParentNodeId = parentNode?.id
+        theaterCurrentNodeId = parentNode?.id
+        theaterBranchId = if (parentNode == null && capsule.dialogueNodes.isEmpty()) "main" else "branch-${parentNode?.id?.take(6) ?: "new"}-${System.currentTimeMillis()}"
+        theaterCompleted = false
+        page = AppPage.SCENE_SETUP
+    }
+    fun updateTheaterDefinition(definition: SceneDefinition) { theaterDefinition = definition }
+    fun startTheater(mode: RehearsalMode) {
+        val capsule = selectedCapsule ?: return
+        val definition = theaterDefinition ?: capsule.sceneDefinition
+        knowledge.updateSceneDefinition(capsule.id, definition)
+        selectedCapsule = knowledge.capsules.firstOrNull { it.id == capsule.id }
+        theaterMode = mode
+        learningCapsuleId = capsule.id; learningActivity = "theater"
+        messages.clear(); player.stop(); theaterCompleted = false
+        val parentState = theaterParentNodeId?.let { id -> capsule.dialogueNodes.firstOrNull { it.id == id }?.sceneState }
+        rehearsal = RehearsalUpdate(
+            active = true, stage = "theater", role = definition.roleName, goal = definition.userGoal,
+            aiTurn = null, debrief = null, turn = parentState?.turn ?: 0, variation = "动态小剧场",
+            referenceExpression = capsule.expressions.firstOrNull(), mode = mode,
+            sceneDefinition = definition, sceneState = parentState ?: SceneStateSnapshot(stance = definition.initialStance),
+            parentNodeId = theaterParentNodeId, branchId = theaterBranchId
+        )
+        page = AppPage.SCENE_THEATER
+        send("SCENE_START：开始小剧场《${capsule.title}》。保持角色设定，先以${definition.roleName}身份自然开场。")
+    }
+    fun switchTheaterMode(mode: RehearsalMode) {
+        theaterMode = mode
+        rehearsal = rehearsal?.copy(mode = mode)
+    }
+    fun endTheater() {
+        val capsuleId = learningCapsuleId
+        if (capsuleId != null) {
+            knowledge.markRehearsed(capsuleId)
+            selectedCapsule = knowledge.capsules.firstOrNull { it.id == capsuleId }
+        }
+        rehearsal = rehearsal?.copy(active = false, completed = true)
+        theaterCompleted = true
+    }
+    fun closeTheaterToCapsule() { endTheater(); page = AppPage.CAPSULE_DETAIL }
+    fun openBranchTree(capsule: ScenarioCapsule) { selectedCapsule = capsule; page = AppPage.BRANCH_TREE }
+    fun openHandbook(capsule: ScenarioCapsule) { selectedCapsule = capsule; page = AppPage.HANDBOOK }
     fun reviewCapsule(capsule:ScenarioCapsule,rating:Int){viewModelScope.launch{val review=withContext(Dispatchers.IO){service.scheduleReview(capsule,rating)};knowledge.updateReview(capsule.id,review);selectedCapsule=knowledge.capsules.firstOrNull{it.id==capsule.id}}}
     fun exportKnowledge():File=File(getApplication<Application>().cacheDir,"exports").apply{mkdirs()}.resolve("scenario-capsules.json").apply{writeText(knowledge.exportJson())}
     override fun onCleared(){speech.destroy();player.shutdown();super.onCleared()}

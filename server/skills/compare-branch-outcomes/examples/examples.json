@@ -1,0 +1,1 @@
+[{"input":{"parentNodeId":"n1","branchA":[{"userText":"You must stop.","stance":"defensive"}],"branchB":[{"userText":"Would you consider quitting?","stance":"open"}]},"output":{"meaningDifference":"都提出戒烟","languageDifference":"A是命令，B是可商量请求","roleReactionDifference":"A引发防御，B保持对话","outcomeDifference":"B推进讨论","transferableLesson":"敏感请求先提供回应空间","nextAction":"换一个拒绝场景重练"}}]

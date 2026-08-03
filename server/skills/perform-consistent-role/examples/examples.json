@@ -1,0 +1,1 @@
+[{"input":{"learnerText":"Dad, I'm worried about your health.","sceneState":{"stance":"defensive"}},"output":{"roleReply":"I know you're worried, but quitting isn't as easy as you think.","usedFacts":["learner expressed worry","role is defensive"]}}]

@@ -1,0 +1,1 @@
+{"type":"object","required":["previous","learnerText","roleReply"],"properties":{"previous":{"type":"object"},"learnerText":{"type":"string"},"roleReply":{"type":"string"}}}

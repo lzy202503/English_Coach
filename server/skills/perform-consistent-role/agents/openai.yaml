@@ -1,0 +1,4 @@
+interface:
+  display_name: "perform-consistent-role"
+  short_description: "Govern perform-consistent-role for scene learning"
+  default_prompt: "Use $perform-consistent-role to govern this scene-learning step."

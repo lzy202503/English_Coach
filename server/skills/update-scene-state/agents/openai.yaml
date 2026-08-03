@@ -1,0 +1,4 @@
+interface:
+  display_name: "update-scene-state"
+  short_description: "Govern update-scene-state for scene learning"
+  default_prompt: "Use $update-scene-state to govern this scene-learning step."

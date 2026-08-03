@@ -1,0 +1,1 @@
+{"type":"object","required":["branchId","parentNodeId","restoredPath","restoredState"],"properties":{"branchId":{"type":"string"},"parentNodeId":{"type":"string"},"restoredPath":{"type":"array"},"restoredState":{"type":"object"}}}

@@ -1,0 +1,1 @@
+{"type":"object","required":["roleReply"],"properties":{"roleReply":{"type":"string","minLength":1},"usedFacts":{"type":"array"}}}

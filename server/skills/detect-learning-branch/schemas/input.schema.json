@@ -1,0 +1,1 @@
+{"type":"object","required":["learnerText","roleReply","feedback","stateChange"],"properties":{"learnerText":{"type":"string"},"roleReply":{"type":"string"},"feedback":{"type":"object"},"stateChange":{"type":"object"}}}

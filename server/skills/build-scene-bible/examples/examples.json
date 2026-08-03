@@ -1,0 +1,1 @@
+[{"input":{"request":"我想劝爸爸戒烟"},"output":{"background":"一次私下的家庭谈话","roleName":"爸爸","relationship":"成年子女与父亲","userGoal":"表达担心并推动戒烟","roleGoal":"维护自主决定权","initialStance":"不认为需要立刻戒烟","hiddenFacts":[],"maxTurns":8}}]

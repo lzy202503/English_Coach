@@ -1,0 +1,1 @@
+{"type":"object","required":["isKey","reason","suggestedAlternatives"],"properties":{"isKey":{"type":"boolean"},"reason":{"type":"string"},"suggestedAlternatives":{"type":"array","maxItems":3}}}

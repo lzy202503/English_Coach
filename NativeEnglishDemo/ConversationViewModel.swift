@@ -1,6 +1,8 @@
 import Combine
 import Foundation
 
+enum TheaterSurface { case setup, theater }
+
 @MainActor
 final class ConversationViewModel: ObservableObject {
     @Published private(set) var messages: [ConversationMessage] = []
@@ -17,6 +19,10 @@ final class ConversationViewModel: ObservableObject {
     @Published var pendingCapsule: (source: String, proposal: CapsuleProposal)?
     @Published var rehearsalState: RehearsalUpdate?
     @Published var learningPrompt: String?
+    @Published var theaterSurface: TheaterSurface?
+    @Published var theaterMode: RehearsalMode = .immersion
+    @Published var theaterDefinition: SceneDefinition?
+    @Published var theaterCompleted = false
 
     let speechRecognizer = SpeechRecognizer()
     let player = SpeechPlayer()
@@ -28,6 +34,14 @@ final class ConversationViewModel: ObservableObject {
     private var pendingFinalizationSeconds: Double = 0
     private var learningCapsuleID: UUID?
     private var learningActivity: String?
+    private var theaterParentNodeID: UUID?
+    private var theaterCurrentNodeID: UUID?
+    private var theaterBranchID = "main"
+
+    var activeTheaterCapsule: ScenarioCapsule? {
+        guard let learningCapsuleID else { return nil }
+        return capsuleStore.capsules.first(where: { $0.id == learningCapsuleID })
+    }
 
     init(configuration: ModelConfiguration, evaluation: EvaluationStore, capsuleStore: CapsuleStore) {
         automaticPlayback = UserDefaults.standard.object(forKey: "coach.automaticPlayback") as? Bool ?? true
@@ -72,6 +86,7 @@ final class ConversationViewModel: ObservableObject {
         learningCapsuleID = nil
         learningActivity = nil
         learningPrompt = nil
+        theaterSurface = nil
     }
 
     @discardableResult
@@ -85,11 +100,11 @@ final class ConversationViewModel: ObservableObject {
     func dismissPendingCapsule() { pendingCapsule = nil }
 
     func startPractice(_ capsule: ScenarioCapsule) {
-        learningCapsuleID = capsule.id; learningActivity = "rehearsal"
-        rehearsalState = .init(active: true, stage: "rehearsal", role: "AI扮演对话对象", goal: capsule.goal,
-                               aiTurn: nil, debrief: nil, turn: 0, passed: nil, completed: false,
-                               variation: "对方先不接受", referenceExpression: capsule.expressions.first)
-        sendText("开始三轮场景演练：\(capsule.title)。请直接扮演对方，并在每轮改变一个条件；第三轮结束后再给一个最重要的反馈。")
+        prepareTheater(capsule)
+    }
+
+    func startPractice(_ capsule: ScenarioCapsule, from node: DialogueNode) {
+        prepareTheater(capsule, parentNode: node)
     }
 
     func submitRecall(_ capsule: ScenarioCapsule, answer: String) {
@@ -130,6 +145,62 @@ final class ConversationViewModel: ObservableObject {
     func confirmRealUse(_ capsule: ScenarioCapsule, note: String) {
         capsuleStore.recordEvidence(capsule.id, activity: "realWorldUse", passed: true,
                                     summary: note.isEmpty ? "用户确认已在真实交流中使用" : note)
+    }
+
+    func prepareTheater(_ capsule: ScenarioCapsule, parentNode: DialogueNode? = nil) {
+        learningCapsuleID = capsule.id
+        learningActivity = "theater"
+        theaterDefinition = capsule.effectiveSceneDefinition
+        theaterParentNodeID = parentNode?.id
+        theaterCurrentNodeID = parentNode?.id
+        let parentKey = parentNode.map { String($0.id.uuidString.prefix(6)) } ?? "new"
+        theaterBranchID = parentNode == nil && capsule.effectiveNodes.isEmpty ? "main" : "branch-\(parentKey)-\(Int(Date().timeIntervalSince1970))"
+        theaterCompleted = false
+        theaterSurface = .setup
+    }
+
+    func updateTheaterDefinition(_ definition: SceneDefinition) { theaterDefinition = definition }
+
+    func startTheater(_ mode: RehearsalMode) {
+        guard let capsule = activeTheaterCapsule else { return }
+        let definition = theaterDefinition ?? capsule.effectiveSceneDefinition
+        capsuleStore.updateSceneDefinition(capsule.id, definition: definition)
+        let parentState = theaterParentNodeID.flatMap { id in capsule.effectiveNodes.first(where: { $0.id == id })?.sceneState }
+        theaterMode = mode
+        messages = []
+        theaterCompleted = false
+        rehearsalState = RehearsalUpdate(
+            active: true, stage: "theater", role: definition.roleName, goal: definition.userGoal,
+            aiTurn: nil, debrief: nil, turn: parentState?.turn ?? 0, passed: nil, completed: false,
+            variation: "动态小剧场", referenceExpression: capsule.expressions.first, mode: mode,
+            sceneDefinition: definition,
+            sceneState: parentState ?? SceneStateSnapshot(emotion: "平静", stance: definition.initialStance, goalProgress: 0, unresolvedConflict: "", turn: 0, status: "continuing"),
+            coachFeedback: nil, branchSignal: nil, endingDecision: nil,
+            parentNodeId: theaterParentNodeID, branchId: theaterBranchID
+        )
+        theaterSurface = .theater
+        sendText("SCENE_START：开始小剧场《\(capsule.title)》。保持角色设定，先以\(definition.roleName)身份自然开场。")
+    }
+
+    func switchTheaterMode(_ mode: RehearsalMode) {
+        theaterMode = mode
+        rehearsalState?.mode = mode
+    }
+
+    func endTheater() {
+        if let learningCapsuleID { capsuleStore.markRehearsed(learningCapsuleID) }
+        theaterCompleted = true
+    }
+
+    func markLastNodeForReplay(capsuleID: UUID, nodeID: UUID) {
+        capsuleStore.markNodeForReplay(capsuleID, nodeID: nodeID)
+    }
+
+    func closeTheater() {
+        endTheater()
+        theaterSurface = nil
+        messages = []
+        rehearsalState = nil
     }
 
     func rate(messageID: UUID, rating: Int) {
@@ -182,6 +253,22 @@ final class ConversationViewModel: ObservableObject {
             intent = response.intent
             success = true
             rehearsalState = response.rehearsalUpdate
+            if learningActivity == "theater", let update = response.rehearsalUpdate {
+                if update.passed != nil, let capsuleID = learningCapsuleID,
+                   let state = update.sceneState, let roleReply = update.aiTurn, !roleReply.isEmpty {
+                    let node = DialogueNode(
+                        id: UUID(), parentNodeId: theaterCurrentNodeID, branchId: theaterBranchID,
+                        turn: update.turn ?? state.turn, userText: transcript, roleReply: roleReply,
+                        sceneState: state, feedback: update.coachFeedback,
+                        communicationEffect: update.endingDecision?.reason ?? "",
+                        isKeyNode: update.branchSignal?.isKey ?? false,
+                        keyReason: update.branchSignal?.reason ?? "", createdAt: Date()
+                    )
+                    capsuleStore.recordSceneTurn(capsuleID, node: node)
+                    theaterCurrentNodeID = node.id
+                }
+                theaterCompleted = update.completed == true || (update.endingDecision?.status ?? "continuing") != "continuing"
+            }
             if let passed = response.rehearsalUpdate?.passed,
                let capsuleID = learningCapsuleID, let activity = learningActivity {
                 let evidenceActivity = activity == "rehearsal" ? (response.rehearsalUpdate?.completed == true ? "rehearsal" : "rehearsalTurn") : activity
@@ -205,7 +292,9 @@ final class ConversationViewModel: ObservableObject {
                 status: .completed,
                 createdAt: Date()
             ))
-            if automaticPlayback { player.speak(response.spokenSegments) }
+            if automaticPlayback, learningActivity == "theater", let roleReply = response.rehearsalUpdate?.aiTurn, !roleReply.isEmpty {
+                player.speak([.init(language: "en-US", text: roleReply)])
+            } else if automaticPlayback { player.speak(response.spokenSegments) }
         } catch {
             errorType = String(describing: type(of: error))
             errorMessage = error.localizedDescription

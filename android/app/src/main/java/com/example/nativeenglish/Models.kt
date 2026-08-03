@@ -14,11 +14,72 @@ data class SpokenSegment(val language: String, val text: String)
 data class RecommendedExpression(val english: String, val chinese: String, val register: String, val rationaleChinese: String)
 data class LearningPoint(val title: String, val explanationChinese: String, val example: String)
 data class ScenarioFrame(val goal: String, val relationship: String, val channel: String, val tone: String, val risk: String)
+enum class RehearsalMode(val label: String, val subtitle: String) {
+    immersion("沉浸演练", "不中断剧情，结束后集中复盘"),
+    coached("教练陪练", "角色回应后给一条关键纠正");
+
+    companion object { fun parse(value: String?) = entries.firstOrNull { it.name == value } ?: immersion }
+}
+
+data class SceneDefinition(
+    val background: String = "", val roleName: String = "对话对象", val relationship: String = "",
+    val userGoal: String = "", val roleGoal: String = "", val initialStance: String = "谨慎",
+    val hiddenFacts: List<String> = emptyList(), val maxTurns: Int = 8
+) {
+    fun toJson() = JSONObject().put("background", background).put("roleName", roleName)
+        .put("relationship", relationship).put("userGoal", userGoal).put("roleGoal", roleGoal)
+        .put("initialStance", initialStance).put("hiddenFacts", JSONArray(hiddenFacts)).put("maxTurns", maxTurns)
+    companion object { fun fromJson(j: JSONObject?) = if (j == null) SceneDefinition() else SceneDefinition(
+        j.optString("background"), j.optString("roleName", "对话对象"), j.optString("relationship"),
+        j.optString("userGoal"), j.optString("roleGoal"), j.optString("initialStance", "谨慎"),
+        j.optJSONArray("hiddenFacts").strings(), j.optInt("maxTurns", 8)
+    ) }
+}
+
+data class SceneStateSnapshot(
+    val emotion: String = "平静", val stance: String = "谨慎", val goalProgress: Int = 0,
+    val unresolvedConflict: String = "", val turn: Int = 0, val status: String = "continuing"
+) {
+    fun toJson() = JSONObject().put("emotion", emotion).put("stance", stance).put("goalProgress", goalProgress)
+        .put("unresolvedConflict", unresolvedConflict).put("turn", turn).put("status", status)
+    companion object { fun fromJson(j: JSONObject?) = if (j == null) SceneStateSnapshot() else SceneStateSnapshot(
+        j.optString("emotion", "平静"), j.optString("stance", "谨慎"), j.optInt("goalProgress"),
+        j.optString("unresolvedConflict"), j.optInt("turn"), j.optString("status", "continuing")
+    ) }
+}
+
+data class CoachTurnFeedback(
+    val original: String = "", val improved: String = "", val category: String = "",
+    val explanationChinese: String = "", val priority: String = "normal"
+) {
+    fun toJson() = JSONObject().put("original", original).put("improved", improved).put("category", category)
+        .put("explanationChinese", explanationChinese).put("priority", priority)
+    companion object { fun fromJson(j: JSONObject?) = j?.let { CoachTurnFeedback(
+        it.optString("original"), it.optString("improved"), it.optString("category"),
+        it.optString("explanationChinese"), it.optString("priority", "normal")
+    ) } }
+}
+
+data class BranchSignal(val isKey: Boolean = false, val reason: String = "", val suggestedAlternatives: List<String> = emptyList()) {
+    fun toJson() = JSONObject().put("isKey", isKey).put("reason", reason).put("suggestedAlternatives", JSONArray(suggestedAlternatives))
+    companion object { fun fromJson(j: JSONObject?) = if (j == null) BranchSignal() else BranchSignal(j.optBoolean("isKey"), j.optString("reason"), j.optJSONArray("suggestedAlternatives").strings()) }
+}
+
+data class EndingDecision(val status: String = "continuing", val reason: String = "", val canRecover: Boolean = false) {
+    fun toJson() = JSONObject().put("status", status).put("reason", reason).put("canRecover", canRecover)
+    companion object { fun fromJson(j: JSONObject?) = if (j == null) EndingDecision() else EndingDecision(j.optString("status", "continuing"), j.optString("reason"), j.optBoolean("canRecover")) }
+}
+
 data class RehearsalUpdate(
     val active: Boolean, val stage: String, val role: String, val goal: String,
     val aiTurn: String?, val debrief: String?, val turn: Int = 0,
     val passed: Boolean? = null, val completed: Boolean = false,
-    val variation: String? = null, val referenceExpression: String? = null
+    val variation: String? = null, val referenceExpression: String? = null,
+    val mode: RehearsalMode = RehearsalMode.immersion,
+    val sceneDefinition: SceneDefinition? = null, val sceneState: SceneStateSnapshot? = null,
+    val coachFeedback: CoachTurnFeedback? = null, val branchSignal: BranchSignal = BranchSignal(),
+    val endingDecision: EndingDecision = EndingDecision(), val parentNodeId: String? = null,
+    val branchId: String? = null
 )
 data class SkillTrace(val name: String, val version: String, val status: String)
 data class ResponseMetrics(val providerMs: Long, val totalMs: Long, val model: String, val inputTokens: Int?, val outputTokens: Int?)
@@ -48,7 +109,11 @@ data class RewriteResponse(
             val rehearsal = json.optJSONObject("rehearsalUpdate")?.let {
                 RehearsalUpdate(it.optBoolean("active"), it.optString("stage"), it.optString("role"), it.optString("goal"), it.optNullable("aiTurn"), it.optNullable("debrief"),
                     it.optInt("turn"), if (it.has("passed") && !it.isNull("passed")) it.optBoolean("passed") else null,
-                    it.optBoolean("completed"), it.optNullable("variation"), it.optNullable("referenceExpression"))
+                    it.optBoolean("completed"), it.optNullable("variation"), it.optNullable("referenceExpression"),
+                    RehearsalMode.parse(it.optString("mode")), SceneDefinition.fromJson(it.optJSONObject("sceneDefinition")),
+                    SceneStateSnapshot.fromJson(it.optJSONObject("sceneState")), CoachTurnFeedback.fromJson(it.optJSONObject("coachFeedback")),
+                    BranchSignal.fromJson(it.optJSONObject("branchSignal")), EndingDecision.fromJson(it.optJSONObject("endingDecision")),
+                    it.optNullable("parentNodeId"), it.optNullable("branchId"))
             }
             val proposal = json.optJSONObject("capsuleProposal")?.let {
                 CapsuleProposal(it.optString("title"), it.optString("summary"), it.optString("category"),
@@ -118,6 +183,43 @@ data class LearningEvidence(
     }
 }
 
+data class DialogueNode(
+    val id: String = UUID.randomUUID().toString(), val parentNodeId: String? = null,
+    val branchId: String = "main", val turn: Int, val userText: String, val roleReply: String,
+    val sceneState: SceneStateSnapshot, val feedback: CoachTurnFeedback? = null,
+    val communicationEffect: String = "", val isKeyNode: Boolean = false,
+    val keyReason: String = "", val createdAt: String = Instant.now().toString()
+) {
+    fun toJson() = JSONObject().put("id", id).put("parentNodeId", parentNodeId).put("branchId", branchId)
+        .put("turn", turn).put("userText", userText).put("roleReply", roleReply).put("sceneState", sceneState.toJson())
+        .put("feedback", feedback?.toJson()).put("communicationEffect", communicationEffect)
+        .put("isKeyNode", isKeyNode).put("keyReason", keyReason).put("createdAt", createdAt)
+    companion object { fun fromJson(j: JSONObject) = DialogueNode(
+        j.optString("id", UUID.randomUUID().toString()), j.optNullable("parentNodeId"), j.optString("branchId", "main"),
+        j.optInt("turn"), j.optString("userText"), j.optString("roleReply"), SceneStateSnapshot.fromJson(j.optJSONObject("sceneState")),
+        CoachTurnFeedback.fromJson(j.optJSONObject("feedback")), j.optString("communicationEffect"),
+        j.optBoolean("isKeyNode"), j.optString("keyReason"), j.optString("createdAt", Instant.now().toString())
+    ) }
+}
+
+data class SceneHandbook(
+    val storyline: List<String> = emptyList(), val turningPoints: List<String> = emptyList(),
+    val reusableExpressions: List<String> = emptyList(), val languageNotes: List<String> = emptyList(),
+    val responseStrategies: List<String> = emptyList(), val referenceDialogue: List<String> = emptyList(),
+    val sourceNodeIds: List<String> = emptyList(), val version: Int = 0
+) {
+    fun toJson() = JSONObject().put("storyline", JSONArray(storyline)).put("turningPoints", JSONArray(turningPoints))
+        .put("reusableExpressions", JSONArray(reusableExpressions)).put("languageNotes", JSONArray(languageNotes))
+        .put("responseStrategies", JSONArray(responseStrategies)).put("referenceDialogue", JSONArray(referenceDialogue))
+        .put("sourceNodeIds", JSONArray(sourceNodeIds)).put("version", version)
+    companion object { fun fromJson(j: JSONObject?) = if (j == null) SceneHandbook() else SceneHandbook(
+        j.optJSONArray("storyline").strings(), j.optJSONArray("turningPoints").strings(),
+        j.optJSONArray("reusableExpressions").strings(), j.optJSONArray("languageNotes").strings(),
+        j.optJSONArray("responseStrategies").strings(), j.optJSONArray("referenceDialogue").strings(),
+        j.optJSONArray("sourceNodeIds").strings(), j.optInt("version")
+    ) }
+}
+
 data class ScenarioCapsule(
     val id: String = UUID.randomUUID().toString(), val title: String, val summary: String,
     val category: String, val relationship: String, val goal: String, val expressions: List<String>,
@@ -126,7 +228,9 @@ data class ScenarioCapsule(
     val updatedAt: String = Instant.now().toString(), val mastery: Int = 0,
     val rehearsalCount: Int = 0, val review: ReviewState = ReviewState(),
     val capabilityStage: CapabilityStage = CapabilityStage.captured,
-    val evidence: List<LearningEvidence> = emptyList(), val successfulRehearsalTurns: Int = 0
+    val evidence: List<LearningEvidence> = emptyList(), val successfulRehearsalTurns: Int = 0,
+    val sceneDefinition: SceneDefinition = SceneDefinition(), val dialogueNodes: List<DialogueNode> = emptyList(),
+    val handbook: SceneHandbook = SceneHandbook(), val activeNodeId: String? = null
 ) {
     val nextAction: String get() = capabilityStage.nextAction
 
@@ -137,6 +241,8 @@ data class ScenarioCapsule(
         .put("createdAt", createdAt).put("updatedAt", updatedAt).put("mastery", mastery)
         .put("rehearsalCount", rehearsalCount).put("capabilityStage", capabilityStage.name)
         .put("successfulRehearsalTurns", successfulRehearsalTurns)
+        .put("sceneDefinition", sceneDefinition.toJson()).put("dialogueNodes", JSONArray(dialogueNodes.map(DialogueNode::toJson)))
+        .put("handbook", handbook.toJson()).put("activeNodeId", activeNodeId)
         .put("evidence", JSONArray(evidence.map(LearningEvidence::toJson)))
         .put("review", JSONObject().put("due", review.due)
             .put("reviewCount", review.reviewCount).put("lastRating", review.lastRating).put("cardJson", review.cardJson))
@@ -144,8 +250,18 @@ data class ScenarioCapsule(
     companion object {
         fun fromJson(j: JSONObject): ScenarioCapsule {
             val r = j.optJSONObject("review") ?: JSONObject()
+            val relationship = j.optString("relationship")
+            val goal = j.optString("goal")
+            val scene = j.optJSONObject("sceneDefinition")?.let { SceneDefinition.fromJson(it) } ?: SceneDefinition(
+                background = j.optString("summary"), roleName = when {
+                    relationship.contains("父") -> "爸爸"; relationship.contains("母") -> "妈妈"
+                    relationship.contains("老板") || relationship.contains("上级") -> "上级"
+                    relationship.contains("客户") -> "客户"; else -> "对话对象"
+                }, relationship = relationship, userGoal = goal,
+                roleGoal = "维护自己的立场，同时对合理关切作出真实回应", initialStance = "暂不接受，但愿意听完"
+            )
             return ScenarioCapsule(j.getString("id"), j.optString("title"), j.optString("summary"),
-                j.optString("category"), j.optString("relationship"), j.optString("goal"),
+                j.optString("category"), relationship, goal,
                 j.optJSONArray("expressions").strings(), j.optJSONArray("learningPoints").strings(),
                 j.optString("strategy"), j.optJSONArray("tags").strings(), j.optString("sourceText"),
                 j.optString("createdAt", Instant.now().toString()), j.optString("updatedAt", Instant.now().toString()),
@@ -153,7 +269,9 @@ data class ScenarioCapsule(
                     r.optInt("reviewCount"), r.optIntOrNull("lastRating"), r.optJSONObject("cardJson")),
                 CapabilityStage.parse(j.optString("capabilityStage")),
                 j.optJSONArray("evidence").objects().map(LearningEvidence::fromJson),
-                j.optInt("successfulRehearsalTurns"))
+                j.optInt("successfulRehearsalTurns"), scene,
+                j.optJSONArray("dialogueNodes").objects().map(DialogueNode::fromJson), SceneHandbook.fromJson(j.optJSONObject("handbook")),
+                j.optNullable("activeNodeId"))
         }
     }
 }

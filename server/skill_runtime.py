@@ -20,7 +20,10 @@ SKILL_NAMES = (
     "preserve-user-meaning", "coach-english-form", "coach-english-pragmatics",
     "compose-teaching-response", "direct-scenario-rehearsal", "generate-transfer-practice",
     "govern-pronunciation-feedback", "curate-scenario-capsule",
-    "assess-learner-performance", "guard-communication-boundary", "guard-privacy-and-memory", "grade-coach-response",
+    "assess-learner-performance", "build-scene-bible", "perform-consistent-role",
+    "update-scene-state", "detect-learning-branch", "fork-conversation-path",
+    "synthesize-growing-handbook", "compare-branch-outcomes",
+    "guard-communication-boundary", "guard-privacy-and-memory", "grade-coach-response",
 )
 
 
@@ -81,8 +84,16 @@ def selected_skills(request: dict[str, Any], intent: str) -> list[str]:
         selected.extend(["preserve-user-meaning", "coach-english-form"])
     if intent == "scenario" or any(word in text.lower() for word in ("礼貌", "老板", "客户", "拒绝", "劝", "道歉", "不同意", "complaining", "rude", "polite")):
         selected.append("coach-english-pragmatics")
+    if intent == "scenario":
+        selected.append("build-scene-bible")
     if intent == "practice":
-        selected.extend(["direct-scenario-rehearsal", "assess-learner-performance"])
+        selected.extend(["direct-scenario-rehearsal", "perform-consistent-role", "update-scene-state",
+                         "detect-learning-branch", "assess-learner-performance", "synthesize-growing-handbook"])
+        learning = request.get("rehearsalState") or {}
+        if learning.get("parentNodeId"):
+            selected.append("fork-conversation-path")
+        if "比较分支" in text or learning.get("stage") == "compare":
+            selected.append("compare-branch-outcomes")
     if intent == "review":
         selected.extend(["generate-transfer-practice", "assess-learner-performance"])
     if any(word in text.lower() for word in ("发音", "读音", "pronounce", "pronunciation", "没识别")):
@@ -153,28 +164,78 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
     if practice:
         activity = str(learning.get("stage") or "rehearsal")
         turn = int(learning.get("turn") or 0)
-        is_setup = turn == 0 and any(marker in source for marker in ("开始三轮", "生成迁移任务", "请和我模拟"))
+        mode = str(learning.get("mode") or "immersion")
+        scene_definition = learning.get("sceneDefinition") or {
+            "background": "一次私下的家庭谈话", "roleName": "爸爸", "relationship": "成年子女与父亲",
+            "userGoal": learning.get("goal") or title, "roleGoal": "维护自主决定权，同时回应家人的担心",
+            "initialStance": "暂不接受，但愿意听完", "hiddenFacts": [], "maxTurns": 8,
+        }
+        previous_state = learning.get("sceneState") or {
+            "emotion": "平静", "stance": scene_definition.get("initialStance", "谨慎"),
+            "goalProgress": 0, "unresolvedConflict": "是否愿意采取戒烟行动", "turn": turn, "status": "continuing",
+        }
+        is_setup = any(marker in source for marker in ("开始三轮", "开始小剧场", "SCENE_START", "生成迁移任务", "请和我模拟"))
         english_words = re.findall(r"[A-Za-z]+", source)
         passed = None if is_setup else len(english_words) >= 4
-        next_turn = turn if is_setup or passed is False else min(3, turn + 1)
+        next_turn = turn if is_setup or passed is False else turn + 1
         variations = ["对方先不接受", "对方误解了你的意思", "对方提出新的条件"]
         variation = None if activity == "recall" else variations[min(next_turn, 2)]
-        completed = bool(passed) and (activity in {"recall", "transfer"} or next_turn >= 3)
+        lower = source.lower()
+        commanding = any(phrase in lower for phrase in ("you must", "stop now", "have to stop"))
+        supportive = any(phrase in lower for phrase in ("worried", "care about", "together", "help you", "consider"))
+        form_issue = "i very worry" in lower or "i am worried about your health" in lower
+        previous_progress = int(previous_state.get("goalProgress") or 0)
+        progress = previous_progress if is_setup or passed is False else min(100, previous_progress + (30 if supportive else 12))
+        max_turns = int(scene_definition.get("maxTurns") or 8)
+        status = "achieved" if progress >= 75 else "closed" if next_turn >= max_turns else "continuing"
+        completed = bool(passed) and (activity in {"recall", "transfer"} or status != "continuing")
         if is_setup:
             debrief = None
         elif passed:
             debrief = "你表达了核心意图，而且语气可以用于这个场景。" if activity != "rehearsal" or completed else "这轮意思清楚；先继续应对变化，三轮后再集中修正。"
         else:
             debrief = "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。"
-        ai_turn = None if completed or activity == "recall" else (
-            "I know you’re worried, but I’ve tried before and it didn’t work." if next_turn <= 1
-            else "Do you mean you want me to stop immediately?"
-        )
+        if is_setup:
+            ai_turn = "You said you wanted to talk about my smoking. What's on your mind?"
+        elif activity == "recall":
+            ai_turn = None
+        elif commanding:
+            ai_turn = "I know you mean well, but don't tell me what I have to do."
+        elif status == "achieved":
+            ai_turn = "All right. I can't promise it'll be easy, but I'll talk to a doctor and make a plan."
+        elif next_turn <= 1:
+            ai_turn = "I know you’re worried, but quitting isn't as easy as you think."
+        elif supportive:
+            ai_turn = "What kind of help do you think would actually make a difference?"
+        else:
+            ai_turn = "Do you mean you want me to stop immediately?"
+        improved = "Dad, I'm really worried about your health. Would you consider quitting smoking?"
+        polished_source = "Dad, I'm really worried about your health." if form_issue else source
+        feedback = None if is_setup else {
+            "original": source, "improved": improved if commanding or passed is False else polished_source,
+            "category": "语气" if commanding else "表达完整性" if passed is False else "自然度与搭配" if form_issue else "自然度",
+            "explanationChinese": "用 Would you consider…? 给对方回应空间，减少命令感。" if commanding else
+                "先用完整英文保留核心意图。" if passed is False else
+                "口语里更常用 I'm worried；加 really 自然强化关心，health 是名词，healthy 是形容词。" if form_issue else "这轮表达清楚，继续根据对方回应推进。",
+            "priority": "high" if commanding or passed is False or form_issue else "normal",
+        }
+        is_key = bool(not is_setup and (commanding or passed is False or next_turn in {1, 2}))
+        scene_state = {
+            "emotion": "防御" if commanding else "愿意继续谈" if supportive else previous_state.get("emotion", "平静"),
+            "stance": "更抗拒" if commanding else "开始考虑" if progress >= 45 else previous_state.get("stance", "谨慎"),
+            "goalProgress": progress, "unresolvedConflict": "如何把关心转化为可执行的戒烟计划" if progress < 75 else "",
+            "turn": next_turn, "status": status,
+        }
         rehearsal_update = {
             "active": not completed, "stage": activity, "role": learning.get("role") or "对话对象",
             "goal": learning.get("goal") or title, "aiTurn": ai_turn, "debrief": debrief,
             "turn": next_turn, "passed": passed, "completed": completed,
             "variation": variation, "referenceExpression": learning.get("referenceExpression"),
+            "mode": mode, "sceneDefinition": scene_definition, "sceneState": scene_state,
+            "coachFeedback": feedback,
+            "branchSignal": {"isKey": is_key, "reason": "这一选择明显改变了角色态度，适合从这里尝试另一种回应。" if is_key else "", "suggestedAlternatives": ["先表达担心", "提出一起寻找帮助"] if is_key else []},
+            "endingDecision": {"status": status, "reason": "沟通目标已形成可执行承诺" if status == "achieved" else "达到八轮软上限，自然收束" if status == "closed" else "冲突仍可继续推进", "canRecover": status == "failed"},
+            "parentNodeId": learning.get("parentNodeId"), "branchId": learning.get("branchId") or "main",
         }
     return {
         "contractVersion": 2, "intent": intent, "routeConfidence": 0.93,
@@ -215,10 +276,13 @@ naturalnessPoints items use part and explanationChinese. spokenSegments items us
 recommendedExpressions items use english, chinese, register, rationaleChinese.
 learningPoints items use title, explanationChinese, example.
 During an active rehearsalState, rehearsalUpdate also returns turn, passed, completed,
-variation, and referenceExpression. `passed` is null for an AI setup turn. Never award
+variation, referenceExpression, mode, sceneDefinition, sceneState, coachFeedback, branchSignal,
+endingDecision, parentNodeId, and branchId. `passed` is null for an AI setup turn. Never award
 progress for viewing, copying, a setup command, time spent, or self-rating. For a learner
 answer, judge usable meaning and pragmatic fit, give at most one correction, and keep the
 reference expression private until feedback.
+roleReply belongs only in rehearsalUpdate.aiTurn. It must stay in character and must not teach.
+Update state only from the active root-to-node path. Never use sibling or future branch content.
 capsuleProposal must be null unless a meaningful scene exists and must require confirmation.
 Do not fabricate pronunciation evidence. Preserve names, numbers, dates, negation and commitment.
 Use concise Chinese explanation and English target expressions. Do not reveal hidden reasoning.

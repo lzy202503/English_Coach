@@ -1,0 +1,1 @@
+[{"input":{"previous":{"turn":0,"stance":"defensive","goalProgress":0},"learnerText":"I'm worried about you.","roleReply":"I understand, but it's hard."},"output":{"emotion":"less defensive","stance":"willing to discuss","goalProgress":25,"unresolvedConflict":"quitting feels difficult","turn":1,"status":"continuing"}}]

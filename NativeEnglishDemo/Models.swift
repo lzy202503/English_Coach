@@ -61,6 +61,53 @@ struct ScenarioFrame: Codable {
     let risk: String
 }
 
+enum RehearsalMode: String, Codable, CaseIterable, Identifiable {
+    case immersion, coached
+    var id: String { rawValue }
+    var label: String { self == .immersion ? "沉浸演练" : "教练陪练" }
+    var subtitle: String { self == .immersion ? "不中断剧情，结束后集中复盘" : "角色回应后给一条关键纠正" }
+}
+
+struct SceneDefinition: Codable, Equatable {
+    var background: String
+    var roleName: String
+    var relationship: String
+    var userGoal: String
+    var roleGoal: String
+    var initialStance: String
+    var hiddenFacts: [String]
+    var maxTurns: Int
+}
+
+struct SceneStateSnapshot: Codable, Equatable {
+    var emotion: String
+    var stance: String
+    var goalProgress: Int
+    var unresolvedConflict: String
+    var turn: Int
+    var status: String
+}
+
+struct CoachTurnFeedback: Codable, Equatable {
+    var original: String
+    var improved: String
+    var category: String
+    var explanationChinese: String
+    var priority: String
+}
+
+struct BranchSignal: Codable, Equatable {
+    var isKey: Bool
+    var reason: String
+    var suggestedAlternatives: [String]
+}
+
+struct EndingDecision: Codable, Equatable {
+    var status: String
+    var reason: String
+    var canRecover: Bool
+}
+
 struct RehearsalUpdate: Codable {
     let active: Bool
     let stage: String
@@ -73,6 +120,14 @@ struct RehearsalUpdate: Codable {
     var completed: Bool? = nil
     var variation: String? = nil
     var referenceExpression: String? = nil
+    var mode: RehearsalMode? = nil
+    var sceneDefinition: SceneDefinition? = nil
+    var sceneState: SceneStateSnapshot? = nil
+    var coachFeedback: CoachTurnFeedback? = nil
+    var branchSignal: BranchSignal? = nil
+    var endingDecision: EndingDecision? = nil
+    var parentNodeId: UUID? = nil
+    var branchId: String? = nil
 }
 
 struct CapsuleProposal: Codable {

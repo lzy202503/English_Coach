@@ -1,0 +1,1 @@
+[{"input":{"capsuleId":"c1","parentNodeId":"n2","path":["n1","n2"],"snapshot":{"turn":2}},"output":{"branchId":"branch-n2-2","parentNodeId":"n2","restoredPath":["n1","n2"],"restoredState":{"turn":2}}}]

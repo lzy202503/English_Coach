@@ -4,8 +4,8 @@
 
 1. `README.md`：产品、架构、运行和当前验证状态。
 2. `docs/superpowers/specs/2026-08-02-complete-product-and-skill-platform-design.md`：已确认的完整规格。
-3. `SKILLS_GUIDE.md`：15 个运行时 Skill 与修改规则。
-4. `TESTING_GUIDE.md`：指标、152 条用例、自动/人工执行和发布门槛。
+3. `SKILLS_GUIDE.md`：22 个运行时 Skill 与修改规则。
+4. `TESTING_GUIDE.md`：指标、168 条用例、自动/人工执行和发布门槛。
 5. `CHANGELOG.md` 与 `docs/decisions/`：版本变化和架构取舍。
 6. `ANDROID_README.md`：Android 安装、连接和平台差异。
 
@@ -17,7 +17,7 @@
 
 ```text
 系统语音识别/键盘 → 可编辑草稿 → POST /v1/coach
-→ 15个Skills按需编排 → coach-v2结构响应
+→ 22个Skills按需编排 → coach-v2结构响应
 → 双语气泡 + 自动朗读 → 可确认胶囊 → FSRS复习/迁移演练
 ```
 

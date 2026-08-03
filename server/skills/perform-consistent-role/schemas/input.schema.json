@@ -1,0 +1,1 @@
+{"type":"object","required":["sceneDefinition","sceneState","path","learnerText"],"properties":{"sceneDefinition":{"type":"object"},"sceneState":{"type":"object"},"path":{"type":"array"},"learnerText":{"type":"string"}}}

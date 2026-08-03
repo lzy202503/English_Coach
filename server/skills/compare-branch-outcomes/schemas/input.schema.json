@@ -1,0 +1,1 @@
+{"type":"object","required":["parentNodeId","branchA","branchB"],"properties":{"parentNodeId":{"type":"string"},"branchA":{"type":"array"},"branchB":{"type":"array"}}}
