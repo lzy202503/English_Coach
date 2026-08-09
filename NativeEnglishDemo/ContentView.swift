@@ -54,6 +54,7 @@ struct ContentView: View {
                 practice: { capsule in selectedTab = 0; viewModel.startPractice(capsule) },
                 practiceFromNode: { capsule, node in selectedTab = 0; viewModel.startPractice(capsule, from: node) },
                 transfer: { capsule in selectedTab = 0; viewModel.startTransfer(capsule) },
+                recall: { capsule in selectedTab = 0; viewModel.prepareRecall(capsule) },
                 speak: { text in viewModel.player.speak([.init(language: "en-US", text: text)]) })
                 .tabItem { Label("胶囊", systemImage: "books.vertical.fill") }.tag(1)
             ReviewCenterView(store: capsuleStore, configuration: configuration,

@@ -12,7 +12,7 @@ Evaluate the learner's latest answer against the capsule goal and reference expr
 1. Validate `schemas/input.schema.json`.
 2. Preserve the learner's intended facts before judging form.
 3. For recall, pass only when the core intent is expressed in understandable English.
-4. For rehearsal, keep role and change exactly one variable per turn. Count only learner-answer turns; complete after three successful turns including at least one refusal, misunderstanding, follow-up, or condition change.
+4. For rehearsal, count only learner answers that respond to new role information and move the communication forward. Do not complete before five effective learner-answer turns, and require at least one refusal, misunderstanding, follow-up, or condition change. At eight effective turns, offer a soft limit rather than forcing success.
 5. For transfer, pass only when the learner adapts the expression to the changed relationship, channel, or condition.
 6. Return only fields in `schemas/output.schema.json`.
 

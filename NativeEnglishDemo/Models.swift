@@ -108,6 +108,53 @@ struct EndingDecision: Codable, Equatable {
     var canRecover: Bool
 }
 
+struct PathContext: Codable, Equatable {
+    var summary: String
+    var establishedFacts: [String]
+    var revealedFacts: [String]
+    var userCommitments: [String]
+    var roleCommitments: [String]
+    var unresolvedIssues: [String]
+    var recentTurns: [String]
+    var immutableConstraints: [String]
+}
+
+struct NextLearningTask: Codable, Equatable {
+    var type: String
+    var prompt: String
+    var reason: String
+    var sourceNodeId: String?
+}
+
+struct DebriefReport: Codable, Equatable {
+    var outcome: String
+    var outcomeReason: String
+    var whatWorked: [String]
+    var bestLine: String
+    var bestLineNodeId: String?
+    var priorityCorrection: String
+    var improvedLine: String
+    var explanationChinese: String
+    var recommendedNodeId: String?
+    var nextTask: NextLearningTask?
+    var referenceDialogue: [String]
+}
+
+struct BranchComparison: Codable, Equatable {
+    var parentNodeId: String
+    var branchAId: String
+    var branchBId: String
+    var meaningAccuracy: String
+    var languageNaturalness: String
+    var relationshipEffect: String
+    var goalEffect: String
+    var keyDifference: String
+    var recommendedUse: String
+    var betterForCurrentGoal: String
+    var reason: String
+    var sourceNodeIds: [String]
+}
+
 struct RehearsalUpdate: Codable {
     let active: Bool
     let stage: String
@@ -128,6 +175,10 @@ struct RehearsalUpdate: Codable {
     var endingDecision: EndingDecision? = nil
     var parentNodeId: UUID? = nil
     var branchId: String? = nil
+    var pathContext: PathContext? = nil
+    var debriefReport: DebriefReport? = nil
+    var branchComparison: BranchComparison? = nil
+    var nextTask: NextLearningTask? = nil
 }
 
 struct CapsuleProposal: Codable {

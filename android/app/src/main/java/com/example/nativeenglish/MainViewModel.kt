@@ -115,14 +115,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 selectedCapsule = knowledge.capsules.firstOrNull { it.id == capsuleId }
                             }
                         }
-                        theaterCompleted = update.completed || update.endingDecision.status != "continuing"
+                        theaterCompleted = update.completed || update.endingDecision.status in setOf("achieved", "userEnded", "safetyEnded", "failed")
+                        val capsuleId = learningCapsuleId
+                        if (capsuleId != null) knowledge.recordLearningArtifacts(capsuleId, update.debriefReport, update.branchComparison, update.nextTask)
                     }
                 }
                 response.rehearsalUpdate?.passed?.let { passed ->
                     val capsuleId = learningCapsuleId
                     val activity = learningActivity
                     if (capsuleId != null && activity != null) {
-                        val evidenceActivity = if (activity == "rehearsal" && response.rehearsalUpdate.completed) "rehearsal" else if (activity == "rehearsal") "rehearsalTurn" else activity
+                        val evidenceActivity = when(activity) { "theater", "rehearsal" -> "responsePassed"; "recall" -> "recallPassed"; "transfer" -> "transferPassed"; else -> activity }
                         knowledge.recordEvidence(capsuleId, evidenceActivity, passed,
                             response.rehearsalUpdate.debrief ?: if (passed) "完成本次学习任务" else "需要再试一次",
                             response.rehearsalUpdate.variation)
@@ -256,16 +258,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         theaterMode = mode
         rehearsal = rehearsal?.copy(mode = mode)
     }
+    fun continuePastSoftLimit() {
+        val current = rehearsal ?: return
+        val definition = current.sceneDefinition?.copy(maxTurns = maxOf(current.sceneDefinition.maxTurns, current.turn + 3))
+        rehearsal = current.copy(
+            sceneDefinition = definition,
+            sceneState = current.sceneState?.copy(status = "continuing"),
+            endingDecision = EndingDecision("continuing", "用户选择继续彩排", true)
+        )
+        theaterDefinition = definition
+        theaterCompleted = false
+    }
     fun endTheater() {
+        if (isThinking) return
         val capsuleId = learningCapsuleId
         if (capsuleId != null) {
             knowledge.markRehearsed(capsuleId)
             selectedCapsule = knowledge.capsules.firstOrNull { it.id == capsuleId }
         }
-        rehearsal = rehearsal?.copy(active = false, completed = true)
-        theaterCompleted = true
+        send("SCENE_END：用户主动结束。请只根据已发生的对话生成集中复盘和唯一下一任务，不要虚构表现。")
     }
-    fun closeTheaterToCapsule() { endTheater(); page = AppPage.CAPSULE_DETAIL }
+    fun closeTheaterToCapsule() { page = AppPage.CAPSULE_DETAIL }
     fun openBranchTree(capsule: ScenarioCapsule) { selectedCapsule = capsule; page = AppPage.BRANCH_TREE }
     fun openHandbook(capsule: ScenarioCapsule) { selectedCapsule = capsule; page = AppPage.HANDBOOK }
     fun reviewCapsule(capsule:ScenarioCapsule,rating:Int){viewModelScope.launch{val review=withContext(Dispatchers.IO){service.scheduleReview(capsule,rating)};knowledge.updateReview(capsule.id,review);selectedCapsule=knowledge.capsules.firstOrNull{it.id==capsule.id}}}

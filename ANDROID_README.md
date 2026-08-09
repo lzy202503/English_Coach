@@ -57,7 +57,7 @@ dist/AIContextCoach-v2.2.0-debug.apk（发布交接时由构建产物复制）
 | 自动朗读 | `TextToSpeech` | `AVSpeechSynthesizer` |
 | 可编辑语音草稿 | 支持，默认不自动发送 | 支持，默认不自动发送 |
 | 胶囊存储 | SharedPreferences JSON | Application Support JSON |
-| 能力胶囊 | 主动回忆、三轮变式、迁移、行为证据 | 同功能与状态 |
+| 能力胶囊 | 主动回忆、至少五轮有效沟通、分支重练、迁移、行为证据 | 同功能与状态 |
 | 复习 | 行为结果自动排期，后端 FSRS + 本地降级 | 同功能与状态 |
 | Key 保护 | Android Keystore AES-GCM | iOS Keychain |
 | 导出 | Android Sharesheet | SwiftUI ShareLink |

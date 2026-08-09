@@ -57,10 +57,67 @@ class SkillRuntimeTests(unittest.TestCase):
 
     def test_setup_turn_does_not_award_progress(self) -> None:
         response = coach({
-            "text": "开始三轮场景演练：温和劝父亲戒烟。",
+            "text": "开始五轮场景演练：温和劝父亲戒烟。",
             "rehearsalState": {"active": True, "stage": "rehearsal", "goal": "温和劝父亲戒烟", "turn": 0},
         }, force_mock=True)
         self.assertIsNone(response["rehearsalUpdate"]["passed"])
+
+    def test_theater_does_not_complete_before_five_effective_turns(self) -> None:
+        response = coach({
+            "text": "Dad, I care about you and I want to help you quit together.",
+            "rehearsalState": {
+                "active": True, "stage": "theater", "role": "爸爸", "goal": "温和劝父亲戒烟",
+                "turn": 3, "sceneState": {"goalProgress": 90, "turn": 3, "status": "continuing"},
+                "sceneDefinition": {"roleName": "爸爸", "maxTurns": 8},
+            },
+        }, force_mock=True)
+        update = response["rehearsalUpdate"]
+        self.assertEqual(4, update["turn"])
+        self.assertFalse(update["completed"])
+        self.assertEqual("continuing", update["endingDecision"]["status"])
+
+    def test_fifth_turn_can_complete_with_source_linked_debrief(self) -> None:
+        response = coach({
+            "text": "Dad, I care about you. Could we find some help together?",
+            "rehearsalState": {
+                "active": True, "stage": "theater", "role": "爸爸", "goal": "温和劝父亲戒烟",
+                "turn": 4, "parentNodeId": "node-4", "sceneState": {"goalProgress": 60, "turn": 4, "status": "continuing"},
+                "sceneDefinition": {"roleName": "爸爸", "maxTurns": 8},
+            },
+        }, force_mock=True)
+        update = response["rehearsalUpdate"]
+        self.assertEqual(5, update["turn"])
+        self.assertTrue(update["completed"])
+        self.assertEqual("achieved", update["endingDecision"]["status"])
+        self.assertIsNotNone(update["debriefReport"])
+        self.assertIsNotNone(update["nextTask"])
+        self.assertLessEqual(len(update["debriefReport"]["whatWorked"]), 3)
+
+    def test_eighth_turn_is_a_soft_limit_not_forced_success(self) -> None:
+        response = coach({
+            "text": "Dad, can we talk about it again tomorrow?",
+            "rehearsalState": {
+                "active": True, "stage": "theater", "role": "爸爸", "goal": "温和劝父亲戒烟",
+                "turn": 7, "sceneState": {"goalProgress": 10, "turn": 7, "status": "continuing"},
+                "sceneDefinition": {"roleName": "爸爸", "maxTurns": 8},
+            },
+        }, force_mock=True)
+        update = response["rehearsalUpdate"]
+        self.assertEqual("softLimit", update["endingDecision"]["status"])
+        self.assertFalse(update["completed"])
+
+    def test_user_can_end_early_and_get_non_fabricated_debrief(self) -> None:
+        response = coach({
+            "text": "SCENE_END：用户主动结束。",
+            "rehearsalState": {
+                "active": True, "stage": "theater", "role": "爸爸", "goal": "温和劝父亲戒烟",
+                "turn": 2, "pathContext": {"recentTurns": ["Learner: I care about you.", "Role: I know."]},
+            },
+        }, force_mock=True)
+        update = response["rehearsalUpdate"]
+        self.assertTrue(update["completed"])
+        self.assertEqual("userEnded", update["endingDecision"]["status"])
+        self.assertIn("用户选择", update["debriefReport"]["outcomeReason"])
 
     def test_routes_scene_without_mode_switch(self):
         intent, confidence = detect_intent("我不知道怎么劝爸爸戒烟", [], None)

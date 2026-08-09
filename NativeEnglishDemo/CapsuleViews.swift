@@ -5,6 +5,7 @@ struct CapsuleListView: View {
     let practice: (ScenarioCapsule) -> Void
     let practiceFromNode: (ScenarioCapsule, DialogueNode) -> Void
     let transfer: (ScenarioCapsule) -> Void
+    let recall: (ScenarioCapsule) -> Void
     let speak: (String) -> Void
     @State private var query = ""
 
@@ -22,7 +23,7 @@ struct CapsuleListView: View {
                     ContentUnavailableCapsules(searching: !query.isEmpty)
                 } else {
                     List(filtered) { capsule in
-                        NavigationLink { CapsuleDetailView(store: store, capsuleID: capsule.id, practice: practice, practiceFromNode: practiceFromNode, transfer: transfer, speak: speak) } label: {
+                        NavigationLink { CapsuleDetailView(store: store, capsuleID: capsule.id, practice: practice, practiceFromNode: practiceFromNode, transfer: transfer, recall: recall, speak: speak) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "person.2.wave.2.fill").foregroundStyle(.blue).frame(width: 42, height: 42).background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
                                 VStack(alignment: .leading, spacing: 4) {
@@ -58,6 +59,7 @@ private struct CapsuleDetailView: View {
     let practice: (ScenarioCapsule) -> Void
     let practiceFromNode: (ScenarioCapsule, DialogueNode) -> Void
     let transfer: (ScenarioCapsule) -> Void
+    let recall: (ScenarioCapsule) -> Void
     let speak: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var deleting = false
@@ -86,7 +88,7 @@ private struct CapsuleDetailView: View {
                         Text("下一步只练一件事：\(capsule.nextAction)").foregroundStyle(.secondary)
                         Button { practice(capsule) } label: { Label("进入实战小剧场", systemImage: "theatermasks.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                         NavigationLink { BranchTreeView(store: store, capsuleID: capsule.id, practiceFromNode: practiceFromNode) } label: { Label("查看剧情分支（\(capsule.effectiveNodes.filter(\.isKeyNode).count)个关键点）", systemImage: "point.3.connected.trianglepath.dotted") }
-                        NavigationLink { GrowingHandbookView(capsule: capsule) } label: { Label("打开自生长沟通手册", systemImage: "book.pages") }
+                        NavigationLink { GrowingHandbookView(capsule: capsule, speak: speak, recall: recall, practiceFromNode: practiceFromNode, transfer: transfer) } label: { Label("打开自生长沟通手册", systemImage: "book.pages") }
                         Button("换一个条件，练习迁移") { transfer(capsule) }.buttonStyle(.bordered)
                         Button("我已经在真实交流中用过") { recordingUse = true }.buttonStyle(.borderless)
                     }
@@ -147,7 +149,7 @@ private struct ReviewCard: View {
             Text("目标：\(capsule.goal)").foregroundStyle(.secondary)
             Text("先不看答案，用英文说出你会怎么表达。").fontWeight(.medium)
             Button { recall(capsule, "") } label: { Label("开始回忆（语音或文字）", systemImage: "mic.fill") }.buttonStyle(.borderedProminent)
-            Button("改做三轮变式演练") { practice(capsule) }.font(.footnote)
+            Button("改做至少五轮情境演练") { practice(capsule) }.font(.footnote)
         }
     }
 }
@@ -289,7 +291,7 @@ struct SceneTheaterView: View {
                             Text("\(capsule.effectiveSceneDefinition.background)\n角色初始态度：\(capsule.effectiveSceneDefinition.initialStance)")
                                 .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                                 .padding().background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                            ForEach(viewModel.messages.filter { !($0.role == .user && $0.text.contains("SCENE_START")) }) { message in
+                            ForEach(viewModel.messages.filter { !($0.role == .user && ($0.text.contains("SCENE_START") || $0.text.contains("SCENE_END"))) }) { message in
                                 theaterMessage(message, capsule: capsule).id(message.id)
                             }
                             if viewModel.isThinking { HStack { ProgressView(); Text("角色正在回应…") }.frame(maxWidth: .infinity, alignment: .leading) }
@@ -299,6 +301,14 @@ struct SceneTheaterView: View {
                             if viewModel.theaterCompleted {
                                 ManualCard("本次小剧场已收束") {
                                     Text(viewModel.rehearsalState?.endingDecision?.reason ?? "现在可以查看剧情路线和完整语言复盘。")
+                                    if let report = viewModel.rehearsalState?.debriefReport {
+                                        Text(report.outcome).font(.headline)
+                                        Text(report.outcomeReason).font(.caption).foregroundStyle(.secondary)
+                                        ForEach(report.whatWorked, id: \.self) { Text("✓ \($0)") }
+                                        if !report.bestLine.isEmpty { Text("最佳表达：\(report.bestLine)").fontWeight(.semibold) }
+                                        if !report.priorityCorrection.isEmpty { Text("优先改进：\(report.priorityCorrection)"); Text(report.improvedLine).foregroundStyle(.blue) }
+                                        if let task = report.nextTask { Text("下一步：\(task.prompt)").font(.caption).foregroundStyle(.blue) }
+                                    }
                                     Button("完成并返回") { close() }.buttonStyle(.borderedProminent)
                                 }
                             }
@@ -327,7 +337,7 @@ struct SceneTheaterView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(capsule.effectiveSceneDefinition.roleName).font(.caption).foregroundStyle(.secondary)
                         Text(reply).font(.body)
-                        Text("态度：\(update.sceneState?.stance ?? "保持设定") · 进展 \(update.sceneState?.goalProgress ?? 0)/100").font(.caption2).foregroundStyle(.secondary)
+                        Text("态度：\(update.sceneState?.stance ?? "保持设定") · 第\(update.turn ?? 0)个有效回合").font(.caption2).foregroundStyle(.secondary)
                     }.padding(14).background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                 }
                 if viewModel.theaterMode == .coached, let feedback = update.coachFeedback {
@@ -336,6 +346,13 @@ struct SceneTheaterView: View {
                         if feedback.improved != feedback.original { Text(feedback.improved).fontWeight(.semibold) }
                         Text(feedback.explanationChinese).font(.caption).foregroundStyle(.secondary)
                     }.padding(12).background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                }
+                if update.endingDecision?.status == "softLimit" {
+                    ManualCard("已完成8个有效回合") {
+                        Text("你可以继续让剧情发展，或现在结束并生成集中复盘。")
+                        Button("继续彩排") { viewModel.continuePastSoftLimit() }.buttonStyle(.borderedProminent)
+                        Button("结束并复盘") { viewModel.endTheater() }.buttonStyle(.bordered)
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -349,6 +366,7 @@ struct BranchTreeView: View {
     @State private var selectedNode: DialogueNode?
     @State private var scale: CGFloat = 1
     @State private var committedScale: CGFloat = 1
+    @State private var comparison: BranchComparison?
 
     private var capsule: ScenarioCapsule? { store.capsules.first(where: { $0.id == capsuleID }) }
 
@@ -410,7 +428,19 @@ struct BranchTreeView: View {
                         if !node.keyReason.isEmpty { Text("为什么值得重练：\(node.keyReason)").font(.caption) }
                         ManualCard("其他可以尝试的说法") { ForEach(capsule.expressions.prefix(3), id: \.self) { Text("• \($0)") } }
                         Button("从这里重新回答") { selectedNode = nil; practiceFrom(capsule, node: node) }.buttonStyle(.borderedProminent)
-                        Button("让AI换一个条件出题") { selectedNode = nil; practiceFrom(capsule, node: node) }.buttonStyle(.bordered)
+                        let siblings = capsule.effectiveNodes.filter { $0.parentNodeId == node.parentNodeId }
+                        if Set(siblings.map(\.branchId)).count >= 2 {
+                            Button("比较同一节点的两条路线") { comparison = store.compareSiblingBranches(capsule.id, parentNodeID: node.parentNodeId) }.buttonStyle(.bordered)
+                        }
+                        if let comparison {
+                            ManualCard("路线比较") {
+                                Text(comparison.relationshipEffect)
+                                Text(comparison.goalEffect)
+                                Text("关键差异：\(comparison.keyDifference)").font(.caption)
+                                Text("更适合当前目标：\(comparison.betterForCurrentGoal) · \(comparison.reason)").font(.caption).foregroundStyle(.blue)
+                            }
+                        }
+                        Button("只改变一个条件做迁移") { selectedNode = nil; practiceFrom(capsule, node: node) }.buttonStyle(.bordered)
                     }.padding()
                 }.navigationTitle("第\(node.turn)轮").navigationBarTitleDisplayMode(.inline)
             }
@@ -424,6 +454,10 @@ struct BranchTreeView: View {
 
 struct GrowingHandbookView: View {
     let capsule: ScenarioCapsule
+    let speak: (String) -> Void
+    let recall: (ScenarioCapsule) -> Void
+    let practiceFromNode: (ScenarioCapsule, DialogueNode) -> Void
+    let transfer: (ScenarioCapsule) -> Void
     @State private var recommended = false
     var body: some View {
         ScrollView {
@@ -440,11 +474,20 @@ struct GrowingHandbookView: View {
                         ForEach(capsule.effectiveNodes.suffix(8)) { node in
                             Text("你说：\(node.userText)").font(.caption)
                             if let feedback = node.feedback, feedback.improved != node.userText { Text("推荐：\(feedback.improved)").foregroundStyle(.blue).fontWeight(.semibold); Text(feedback.explanationChinese).font(.caption2).foregroundStyle(.secondary) }
+                            HStack {
+                                Button("听") { speak(node.feedback?.improved ?? node.userText) }
+                                Button("从此重练") { practiceFromNode(capsule, node) }
+                            }.font(.caption)
                             Divider()
                         }
                     }
                     handbookCard("可复用表达", Array(Set(capsule.effectiveHandbook.reusableExpressions + capsule.expressions)), empty: "暂无")
                     handbookCard("语言与应对策略", Array(Set(capsule.effectiveHandbook.languageNotes + capsule.effectiveHandbook.responseStrategies + capsule.learningPoints)), empty: "暂无")
+                }
+                ManualCard("下一次练什么") {
+                    Text(capsule.nextTask?.prompt ?? "先隐藏答案主动回忆，再进入至少五轮情境应答。")
+                    Button("主动回忆") { recall(capsule) }.buttonStyle(.borderedProminent)
+                    Button("单变量迁移") { transfer(capsule) }.buttonStyle(.bordered)
                 }
                 Text("手册 v\(capsule.effectiveHandbook.version) · 所有新增内容都来自已保存的对话节点。").font(.caption2).foregroundStyle(.secondary)
             }.padding()

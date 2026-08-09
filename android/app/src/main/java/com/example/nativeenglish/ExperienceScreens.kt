@@ -165,7 +165,7 @@ fun SceneTheaterScreen(vm: MainViewModel) {
                     Text("${capsule.sceneDefinition.background}\n角色初始态度：${capsule.sceneDefinition.initialStance}", Modifier.padding(14.dp), fontSize = 13.sp, color = Color(0xFF665A3A))
                 }
             }
-            items(vm.messages.filterNot { it.user && it.text.contains("SCENE_START") }, key = { it.id }) { message ->
+            items(vm.messages.filterNot { it.user && (it.text.contains("SCENE_START") || it.text.contains("SCENE_END")) }, key = { it.id }) { message ->
                 if (message.user) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Text(message.text, Modifier.widthIn(max = 290.dp).background(Color(0xFF2563EB), RoundedCornerShape(18.dp)).padding(14.dp), color = Color.White) }
                 } else {
@@ -176,7 +176,7 @@ fun SceneTheaterScreen(vm: MainViewModel) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(capsule.sceneDefinition.roleName, fontSize = 12.sp, color = Color.Gray)
                                     Text(update?.aiTurn.orEmpty(), fontSize = 17.sp)
-                                    Text("态度：${update?.sceneState?.stance ?: "保持设定"} · 进展 ${update?.sceneState?.goalProgress ?: 0}/100", fontSize = 11.sp, color = Color.Gray)
+                                    Text("态度：${update?.sceneState?.stance ?: "保持设定"} · 第${update?.turn ?: 0}个有效回合", fontSize = 11.sp, color = Color.Gray)
                                 }
                             }
                         }
@@ -189,6 +189,13 @@ fun SceneTheaterScreen(vm: MainViewModel) {
                                 }
                             }
                         }
+                        if (update?.endingDecision?.status == "softLimit") {
+                            GuideCard("已完成8个有效回合") {
+                                Text("你可以继续让剧情发展，或现在结束并生成集中复盘。")
+                                Button(onClick = vm::continuePastSoftLimit, modifier = Modifier.fillMaxWidth()) { Text("继续彩排") }
+                                OutlinedButton(onClick = vm::endTheater, modifier = Modifier.fillMaxWidth()) { Text("结束并复盘") }
+                            }
+                        }
                     }
                 }
             }
@@ -199,6 +206,14 @@ fun SceneTheaterScreen(vm: MainViewModel) {
             if (vm.theaterCompleted) item {
                 GuideCard("本次小剧场已收束") {
                     Text(vm.rehearsal?.endingDecision?.reason.orEmpty().ifBlank { "现在可以查看剧情路线和完整语言复盘。" })
+                    vm.rehearsal?.debriefReport?.let { report ->
+                        Text(report.outcome, fontWeight = FontWeight.Bold)
+                        Text(report.outcomeReason, color = Color.Gray, fontSize = 13.sp)
+                        report.whatWorked.forEach { Text("✓ $it") }
+                        if (report.bestLine.isNotBlank()) Text("最佳表达：${report.bestLine}", fontWeight = FontWeight.SemiBold)
+                        if (report.priorityCorrection.isNotBlank()) { Text("优先改进：${report.priorityCorrection}"); Text(report.improvedLine, color = Color(0xFF2563EB)) }
+                        report.nextTask?.let { Text("下一步：${it.prompt}", color = Color(0xFF2563EB), fontSize = 13.sp) }
+                    }
                     Button(onClick = { vm.openBranchTree(vm.selectedCapsule ?: capsule) }, modifier = Modifier.fillMaxWidth()) { Text("查看剧情分支") }
                     OutlinedButton(onClick = { vm.openHandbook(vm.selectedCapsule ?: capsule) }, modifier = Modifier.fillMaxWidth()) { Text("打开沟通手册") }
                 }
@@ -222,6 +237,7 @@ fun SceneTheaterScreen(vm: MainViewModel) {
 fun BranchTreeScreen(vm: MainViewModel) {
     val capsule = vm.selectedCapsule ?: return
     var selected by remember { mutableStateOf<DialogueNode?>(null) }
+    var comparison by remember { mutableStateOf<BranchComparison?>(null) }
     var scale by remember { mutableFloatStateOf(1f) }
     var translation by remember { mutableStateOf(Offset.Zero) }
     val transform = rememberTransformableState { zoom, pan, _ -> scale = (scale * zoom).coerceIn(.65f, 1.8f); translation += pan }
@@ -275,7 +291,19 @@ fun BranchTreeScreen(vm: MainViewModel) {
                 node.feedback?.let { feedback -> Text("推荐：${feedback.improved}", color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold); Text(feedback.explanationChinese, fontSize = 13.sp, color = Color.Gray) }
                 if (node.keyReason.isNotBlank()) Text("为什么值得重练：${node.keyReason}", fontSize = 13.sp)
                 Button(onClick = { selected = null; vm.prepareTheater(capsule, node) }, modifier = Modifier.fillMaxWidth()) { Text("从这里重新回答") }
+                if (capsule.dialogueNodes.filter { it.parentNodeId == node.parentNodeId }.map { it.branchId }.distinct().size >= 2) {
+                    OutlinedButton(onClick = { comparison = vm.knowledge.compareSiblingBranches(capsule.id, node.parentNodeId) }, modifier = Modifier.fillMaxWidth()) { Text("比较同一节点的两条路线") }
+                }
+                comparison?.let { result ->
+                    GuideCard("路线比较") {
+                        Text(result.relationshipEffect)
+                        Text(result.goalEffect)
+                        Text("关键差异：${result.keyDifference}", fontSize = 13.sp)
+                        Text("更适合当前目标：${result.betterForCurrentGoal} · ${result.reason}", color = Color(0xFF2563EB), fontSize = 13.sp)
+                    }
+                }
                 OutlinedButton(onClick = { vm.player.speak(listOf(SpokenSegment("en-US", node.feedback?.improved?.ifBlank { node.userText } ?: node.userText))) }, modifier = Modifier.fillMaxWidth()) { Text("听推荐表达") }
+                OutlinedButton(onClick = { selected = null; vm.prepareTheater(capsule, node) }, modifier = Modifier.fillMaxWidth()) { Text("只改变一个条件做迁移") }
             }
         }
     }
@@ -304,11 +332,20 @@ fun HandbookScreen(vm: MainViewModel) {
                     Text("你说：${node.userText}", fontSize = 13.sp)
                     node.feedback?.improved?.takeIf { it != node.userText }?.let { Text("推荐：$it", color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold) }
                     node.feedback?.explanationChinese?.let { Text(it, color = Color.Gray, fontSize = 12.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { vm.player.speak(listOf(SpokenSegment("en-US", node.feedback?.improved ?: node.userText))) }) { Text("听") }
+                        TextButton(onClick = { vm.prepareTheater(capsule, node) }) { Text("从此重练") }
+                    }
                     HorizontalDivider()
                 }
             }
             GuideCard("可复用表达") { (handbook.reusableExpressions + capsule.expressions).distinct().take(12).forEach { Text("• $it") } }
             GuideCard("语言与应对策略") { (handbook.languageNotes + handbook.responseStrategies + capsule.learningPoints).distinct().take(16).forEach { Text("• $it") } }
+        }
+        GuideCard("下一次练什么") {
+            Text(capsule.nextTask?.prompt ?: "先隐藏答案主动回忆，再进入至少五轮情境应答。")
+            Button(onClick = { vm.prepareRecall(capsule) }, modifier = Modifier.fillMaxWidth()) { Text("主动回忆") }
+            OutlinedButton(onClick = { vm.transferCapsule(capsule) }, modifier = Modifier.fillMaxWidth()) { Text("单变量迁移") }
         }
         Text("手册 v${handbook.version} · 所有新增内容都来自已保存的对话节点。", color = Color.Gray, fontSize = 11.sp)
     }

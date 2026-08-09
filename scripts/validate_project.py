@@ -50,7 +50,7 @@ def check_ios_project() -> None:
     for source in swift_files:
         require(project.count(f"/* {source.name} */") >= 2, f"{source.name} is not wired into the Xcode project")
         require(re.search(rf"{re.escape(source.name)} in Sources", project), f"{source.name} is not in Sources")
-    require("MARKETING_VERSION = 2.3" in project, "iOS marketing version is not 2.3")
+    require("MARKETING_VERSION = 2.4" in project, "iOS marketing version is not 2.4")
     require("test_cases_v2.0_supplement.json in Resources" in project, "iOS v2 test supplement is not bundled")
 
 
@@ -58,6 +58,7 @@ def check_cross_platform_contract() -> None:
     required_fields = {
         "contractVersion", "intent", "routeConfidence", "scenarioFrame", "recommendedExpressions",
         "learningPoints", "rehearsalUpdate", "capsuleProposal", "skillTrace", "metrics", "warnings",
+        "pathContext", "debriefReport", "branchComparison", "nextTask",
     }
     ios_models = (IOS / "Models.swift").read_text(encoding="utf-8")
     android_models = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "example" / "nativeenglish" / "Models.kt").read_text(encoding="utf-8")
@@ -71,7 +72,7 @@ def check_cross_platform_contract() -> None:
     for name in ["test_cases_v1.0.json", "test_cases_v2.0_supplement.json"]:
         suites.extend(json.loads((ROOT / "test-data" / name).read_text(encoding="utf-8"))["cases"])
     automatic = sum(case["inputMode"] == "键盘文本" for case in suites)
-    require(len(suites) == 168 and automatic == 84, "expected 168 total cases split into 84 automatic and 84 manual")
+    require(len(suites) == 178 and automatic == 84, "expected 178 total cases split into 84 automatic and 94 manual")
 
 
 def main() -> int:

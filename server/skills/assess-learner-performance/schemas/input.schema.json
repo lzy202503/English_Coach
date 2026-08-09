@@ -7,7 +7,7 @@
     "learnerAnswer": {"type": "string", "minLength": 1},
     "goal": {"type": "string", "minLength": 1},
     "referenceExpression": {"type": ["string", "null"]},
-    "turn": {"type": "integer", "minimum": 0, "maximum": 3},
+    "turn": {"type": "integer", "minimum": 0},
     "variation": {"type": ["string", "null"]}
   },
   "additionalProperties": true

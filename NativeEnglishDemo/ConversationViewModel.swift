@@ -187,9 +187,23 @@ final class ConversationViewModel: ObservableObject {
         rehearsalState?.mode = mode
     }
 
+    func continuePastSoftLimit() {
+        guard var state = rehearsalState else { return }
+        if var definition = state.sceneDefinition {
+            definition.maxTurns = max(definition.maxTurns, (state.turn ?? 8) + 3)
+            state.sceneDefinition = definition
+            theaterDefinition = definition
+        }
+        if var snapshot = state.sceneState { snapshot.status = "continuing"; state.sceneState = snapshot }
+        state.endingDecision = .init(status: "continuing", reason: "用户选择继续彩排", canRecover: true)
+        rehearsalState = state
+        theaterCompleted = false
+    }
+
     func endTheater() {
+        guard !isThinking else { return }
         if let learningCapsuleID { capsuleStore.markRehearsed(learningCapsuleID) }
-        theaterCompleted = true
+        sendText("SCENE_END：用户主动结束。请只根据已发生的对话生成集中复盘和唯一下一任务，不要虚构表现。")
     }
 
     func markLastNodeForReplay(capsuleID: UUID, nodeID: UUID) {
@@ -197,7 +211,6 @@ final class ConversationViewModel: ObservableObject {
     }
 
     func closeTheater() {
-        endTheater()
         theaterSurface = nil
         messages = []
         rehearsalState = nil
@@ -267,11 +280,14 @@ final class ConversationViewModel: ObservableObject {
                     capsuleStore.recordSceneTurn(capsuleID, node: node)
                     theaterCurrentNodeID = node.id
                 }
-                theaterCompleted = update.completed == true || (update.endingDecision?.status ?? "continuing") != "continuing"
+                theaterCompleted = update.completed == true || ["achieved", "userEnded", "safetyEnded", "failed"].contains(update.endingDecision?.status ?? "continuing")
+                if let capsuleID = learningCapsuleID {
+                    capsuleStore.recordLearningArtifacts(capsuleID, debrief: update.debriefReport, comparison: update.branchComparison, nextTask: update.nextTask)
+                }
             }
             if let passed = response.rehearsalUpdate?.passed,
                let capsuleID = learningCapsuleID, let activity = learningActivity {
-                let evidenceActivity = activity == "rehearsal" ? (response.rehearsalUpdate?.completed == true ? "rehearsal" : "rehearsalTurn") : activity
+                let evidenceActivity = activity == "theater" ? "responsePassed" : activity == "rehearsal" ? "responsePassed" : activity == "recall" ? "recallPassed" : activity == "transfer" ? "transferPassed" : activity
                 capsuleStore.recordEvidence(capsuleID, activity: evidenceActivity, passed: passed,
                     summary: response.rehearsalUpdate?.debrief ?? (passed ? "完成本次学习任务" : "需要再试一次"),
                     variation: response.rehearsalUpdate?.variation)

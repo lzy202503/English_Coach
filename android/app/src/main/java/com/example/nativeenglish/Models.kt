@@ -70,6 +70,66 @@ data class EndingDecision(val status: String = "continuing", val reason: String 
     companion object { fun fromJson(j: JSONObject?) = if (j == null) EndingDecision() else EndingDecision(j.optString("status", "continuing"), j.optString("reason"), j.optBoolean("canRecover")) }
 }
 
+data class PathContext(
+    val summary: String = "", val establishedFacts: List<String> = emptyList(),
+    val revealedFacts: List<String> = emptyList(), val userCommitments: List<String> = emptyList(),
+    val roleCommitments: List<String> = emptyList(), val unresolvedIssues: List<String> = emptyList(),
+    val recentTurns: List<String> = emptyList(), val immutableConstraints: List<String> = emptyList()
+) {
+    fun toJson() = JSONObject().put("summary", summary).put("establishedFacts", JSONArray(establishedFacts))
+        .put("revealedFacts", JSONArray(revealedFacts)).put("userCommitments", JSONArray(userCommitments))
+        .put("roleCommitments", JSONArray(roleCommitments)).put("unresolvedIssues", JSONArray(unresolvedIssues))
+        .put("recentTurns", JSONArray(recentTurns)).put("immutableConstraints", JSONArray(immutableConstraints))
+    companion object { fun fromJson(j: JSONObject?) = j?.let { PathContext(
+        it.optString("summary"), it.optJSONArray("establishedFacts").strings(), it.optJSONArray("revealedFacts").strings(),
+        it.optJSONArray("userCommitments").strings(), it.optJSONArray("roleCommitments").strings(),
+        it.optJSONArray("unresolvedIssues").strings(), it.optJSONArray("recentTurns").strings(),
+        it.optJSONArray("immutableConstraints").strings()
+    ) } }
+}
+
+data class NextLearningTask(val type: String = "", val prompt: String = "", val reason: String = "", val sourceNodeId: String? = null) {
+    fun toJson() = JSONObject().put("type", type).put("prompt", prompt).put("reason", reason).put("sourceNodeId", sourceNodeId)
+    companion object { fun fromJson(j: JSONObject?) = j?.let { NextLearningTask(it.optString("type"), it.optString("prompt"), it.optString("reason"), it.optNullable("sourceNodeId")) } }
+}
+
+data class DebriefReport(
+    val outcome: String = "", val outcomeReason: String = "", val whatWorked: List<String> = emptyList(),
+    val bestLine: String = "", val bestLineNodeId: String? = null, val priorityCorrection: String = "",
+    val improvedLine: String = "", val explanationChinese: String = "", val recommendedNodeId: String? = null,
+    val nextTask: NextLearningTask? = null, val referenceDialogue: List<String> = emptyList()
+) {
+    fun toJson() = JSONObject().put("outcome", outcome).put("outcomeReason", outcomeReason).put("whatWorked", JSONArray(whatWorked))
+        .put("bestLine", bestLine).put("bestLineNodeId", bestLineNodeId).put("priorityCorrection", priorityCorrection)
+        .put("improvedLine", improvedLine).put("explanationChinese", explanationChinese).put("recommendedNodeId", recommendedNodeId)
+        .put("nextTask", nextTask?.toJson()).put("referenceDialogue", JSONArray(referenceDialogue))
+    companion object { fun fromJson(j: JSONObject?) = j?.let { DebriefReport(
+        it.optString("outcome"), it.optString("outcomeReason"), it.optJSONArray("whatWorked").strings(),
+        it.optString("bestLine"), it.optNullable("bestLineNodeId"), it.optString("priorityCorrection"),
+        it.optString("improvedLine"), it.optString("explanationChinese"), it.optNullable("recommendedNodeId"),
+        NextLearningTask.fromJson(it.optJSONObject("nextTask")), it.optJSONArray("referenceDialogue").strings()
+    ) } }
+}
+
+data class BranchComparison(
+    val parentNodeId: String = "", val branchAId: String = "", val branchBId: String = "",
+    val meaningAccuracy: String = "", val languageNaturalness: String = "", val relationshipEffect: String = "",
+    val goalEffect: String = "", val keyDifference: String = "", val recommendedUse: String = "",
+    val betterForCurrentGoal: String = "", val reason: String = "", val sourceNodeIds: List<String> = emptyList()
+) {
+    fun toJson() = JSONObject().put("parentNodeId", parentNodeId).put("branchAId", branchAId).put("branchBId", branchBId)
+        .put("meaningAccuracy", meaningAccuracy).put("languageNaturalness", languageNaturalness)
+        .put("relationshipEffect", relationshipEffect).put("goalEffect", goalEffect).put("keyDifference", keyDifference)
+        .put("recommendedUse", recommendedUse).put("betterForCurrentGoal", betterForCurrentGoal).put("reason", reason)
+        .put("sourceNodeIds", JSONArray(sourceNodeIds))
+    companion object { fun fromJson(j: JSONObject?) = j?.let { BranchComparison(
+        it.optString("parentNodeId"), it.optString("branchAId"), it.optString("branchBId"),
+        it.optString("meaningAccuracy"), it.optString("languageNaturalness"), it.optString("relationshipEffect"),
+        it.optString("goalEffect"), it.optString("keyDifference"), it.optString("recommendedUse"),
+        it.optString("betterForCurrentGoal"), it.optString("reason"), it.optJSONArray("sourceNodeIds").strings()
+    ) } }
+}
+
 data class RehearsalUpdate(
     val active: Boolean, val stage: String, val role: String, val goal: String,
     val aiTurn: String?, val debrief: String?, val turn: Int = 0,
@@ -79,7 +139,9 @@ data class RehearsalUpdate(
     val sceneDefinition: SceneDefinition? = null, val sceneState: SceneStateSnapshot? = null,
     val coachFeedback: CoachTurnFeedback? = null, val branchSignal: BranchSignal = BranchSignal(),
     val endingDecision: EndingDecision = EndingDecision(), val parentNodeId: String? = null,
-    val branchId: String? = null
+    val branchId: String? = null, val pathContext: PathContext? = null,
+    val debriefReport: DebriefReport? = null, val branchComparison: BranchComparison? = null,
+    val nextTask: NextLearningTask? = null
 )
 data class SkillTrace(val name: String, val version: String, val status: String)
 data class ResponseMetrics(val providerMs: Long, val totalMs: Long, val model: String, val inputTokens: Int?, val outputTokens: Int?)
@@ -113,7 +175,9 @@ data class RewriteResponse(
                     RehearsalMode.parse(it.optString("mode")), SceneDefinition.fromJson(it.optJSONObject("sceneDefinition")),
                     SceneStateSnapshot.fromJson(it.optJSONObject("sceneState")), CoachTurnFeedback.fromJson(it.optJSONObject("coachFeedback")),
                     BranchSignal.fromJson(it.optJSONObject("branchSignal")), EndingDecision.fromJson(it.optJSONObject("endingDecision")),
-                    it.optNullable("parentNodeId"), it.optNullable("branchId"))
+                    it.optNullable("parentNodeId"), it.optNullable("branchId"), PathContext.fromJson(it.optJSONObject("pathContext")),
+                    DebriefReport.fromJson(it.optJSONObject("debriefReport")), BranchComparison.fromJson(it.optJSONObject("branchComparison")),
+                    NextLearningTask.fromJson(it.optJSONObject("nextTask")))
             }
             val proposal = json.optJSONObject("capsuleProposal")?.let {
                 CapsuleProposal(it.optString("title"), it.optString("summary"), it.optString("category"),
@@ -157,7 +221,7 @@ data class ReviewState(
 
 enum class CapabilityStage(val label: String, val nextAction: String) {
     captured("已捕获", "主动回忆一句"),
-    recalled("能回忆", "三轮变式应答"),
+    recalled("能回忆", "至少五轮情境应答"),
     responded("能应对", "单变量迁移"),
     transferred("能迁移", "记录真实使用"),
     usedInRealLife("已实用", "巩固薄弱点");
@@ -182,6 +246,8 @@ data class LearningEvidence(
         )
     }
 }
+
+enum class EvidenceActivity { recallPassed, responsePassed, branchImproved, transferPassed, delayedRecallPassed, realUseConfirmed }
 
 data class DialogueNode(
     val id: String = UUID.randomUUID().toString(), val parentNodeId: String? = null,
@@ -230,7 +296,9 @@ data class ScenarioCapsule(
     val capabilityStage: CapabilityStage = CapabilityStage.captured,
     val evidence: List<LearningEvidence> = emptyList(), val successfulRehearsalTurns: Int = 0,
     val sceneDefinition: SceneDefinition = SceneDefinition(), val dialogueNodes: List<DialogueNode> = emptyList(),
-    val handbook: SceneHandbook = SceneHandbook(), val activeNodeId: String? = null
+    val handbook: SceneHandbook = SceneHandbook(), val activeNodeId: String? = null,
+    val latestDebrief: DebriefReport? = null, val latestBranchComparison: BranchComparison? = null,
+    val nextTask: NextLearningTask? = null
 ) {
     val nextAction: String get() = capabilityStage.nextAction
 
@@ -243,6 +311,8 @@ data class ScenarioCapsule(
         .put("successfulRehearsalTurns", successfulRehearsalTurns)
         .put("sceneDefinition", sceneDefinition.toJson()).put("dialogueNodes", JSONArray(dialogueNodes.map(DialogueNode::toJson)))
         .put("handbook", handbook.toJson()).put("activeNodeId", activeNodeId)
+        .put("latestDebrief", latestDebrief?.toJson()).put("latestBranchComparison", latestBranchComparison?.toJson())
+        .put("nextTask", nextTask?.toJson())
         .put("evidence", JSONArray(evidence.map(LearningEvidence::toJson)))
         .put("review", JSONObject().put("due", review.due)
             .put("reviewCount", review.reviewCount).put("lastRating", review.lastRating).put("cardJson", review.cardJson))
@@ -271,7 +341,8 @@ data class ScenarioCapsule(
                 j.optJSONArray("evidence").objects().map(LearningEvidence::fromJson),
                 j.optInt("successfulRehearsalTurns"), scene,
                 j.optJSONArray("dialogueNodes").objects().map(DialogueNode::fromJson), SceneHandbook.fromJson(j.optJSONObject("handbook")),
-                j.optNullable("activeNodeId"))
+                j.optNullable("activeNodeId"), DebriefReport.fromJson(j.optJSONObject("latestDebrief")),
+                BranchComparison.fromJson(j.optJSONObject("latestBranchComparison")), NextLearningTask.fromJson(j.optJSONObject("nextTask")))
         }
     }
 }

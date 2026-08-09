@@ -113,20 +113,68 @@ class CapsuleStore(context: Context) {
         val index = capsules.indexOfFirst { it.id == id }
         if (index < 0) return
         val current = capsules[index]
-        val turns = if (activity in setOf("rehearsalTurn", "rehearsal") && passed) current.successfulRehearsalTurns + 1 else current.successfulRehearsalTurns
+        val normalized = runCatching { EvidenceActivity.valueOf(activity) }.getOrNull() ?: when (activity) {
+            "recall" -> EvidenceActivity.recallPassed
+            "rehearsalTurn", "rehearsal", "theater" -> EvidenceActivity.responsePassed
+            "transfer" -> EvidenceActivity.transferPassed
+            "realWorldUse" -> EvidenceActivity.realUseConfirmed
+            else -> null
+        }
+        val turns = if (normalized == EvidenceActivity.responsePassed && passed) current.successfulRehearsalTurns + 1 else current.successfulRehearsalTurns
         val promoted = when {
-            activity == "realWorldUse" && passed -> CapabilityStage.usedInRealLife
-            activity == "transfer" && passed && current.capabilityStage.ordinal >= CapabilityStage.responded.ordinal -> CapabilityStage.transferred
-            activity == "rehearsal" && passed && !variation.isNullOrBlank() -> CapabilityStage.responded
-            activity == "recall" && passed -> CapabilityStage.recalled
+            normalized == EvidenceActivity.realUseConfirmed && passed -> CapabilityStage.usedInRealLife
+            normalized == EvidenceActivity.transferPassed && passed && current.capabilityStage.ordinal >= CapabilityStage.responded.ordinal -> CapabilityStage.transferred
+            passed && (normalized == EvidenceActivity.branchImproved || (normalized == EvidenceActivity.responsePassed && turns >= 5)) -> CapabilityStage.responded
+            passed && normalized in setOf(EvidenceActivity.recallPassed, EvidenceActivity.delayedRecallPassed) -> CapabilityStage.recalled
             else -> current.capabilityStage
         }
         capsules[index] = current.copy(
             capabilityStage = if (promoted.ordinal > current.capabilityStage.ordinal) promoted else current.capabilityStage,
-            evidence = (current.evidence + LearningEvidence(activity = activity, passed = passed, summary = summary, variation = variation)).takeLast(50),
+            evidence = (current.evidence + LearningEvidence(activity = normalized?.name ?: activity, passed = passed, summary = summary, variation = variation)).takeLast(50),
             successfulRehearsalTurns = turns, updatedAt = Instant.now().toString()
         )
         persist()
+    }
+
+    fun recordLearningArtifacts(id: String, debrief: DebriefReport?, comparison: BranchComparison?, nextTask: NextLearningTask?) {
+        val index = capsules.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val current = capsules[index]
+        capsules[index] = current.copy(
+            latestDebrief = debrief ?: current.latestDebrief,
+            latestBranchComparison = comparison ?: current.latestBranchComparison,
+            nextTask = nextTask ?: debrief?.nextTask ?: current.nextTask,
+            updatedAt = Instant.now().toString()
+        )
+        persist()
+    }
+
+    fun compareSiblingBranches(id: String, parentNodeId: String?): BranchComparison? {
+        val index = capsules.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val candidates = capsules[index].dialogueNodes.filter { it.parentNodeId == parentNodeId }
+        if (candidates.size < 2) return null
+        val a = candidates[candidates.lastIndex - 1]; val b = candidates.last()
+        if (a.branchId == b.branchId) return null
+        val better = if (b.sceneState.goalProgress >= a.sceneState.goalProgress) b else a
+        val comparison = BranchComparison(
+            parentNodeId ?: "root", a.branchId, b.branchId,
+            "两条路线均保留原始场景事实；请重点比较请求是否清楚。",
+            "${b.feedback?.improved ?: b.userText} 更适合作为第二次尝试的完整表达。",
+            "路线A使角色态度变为“${a.sceneState.stance}”；路线B变为“${b.sceneState.stance}”。",
+            "路线A进展为${a.sceneState.goalProgress}，路线B为${b.sceneState.goalProgress}；这里只用于解释变化，不作为掌握分数。",
+            "${a.feedback?.category ?: "表达选择"} 与 ${b.feedback?.category ?: "表达选择"} 造成了不同角色反应。",
+            "直接表达适合紧急边界；协商式表达适合需要维护长期关系的场景。",
+            better.branchId, "该路线在不改变既有事实的前提下带来更有利的角色反应或目标进展。", listOf(a.id, b.id)
+        )
+        capsules[index] = capsules[index].copy(
+            latestBranchComparison = comparison,
+            nextTask = NextLearningTask("singleVariableTransfer", "保持更有效的表达结构，只改变一个外部条件再试一次。", "验证改善是否可以迁移。", better.id),
+            updatedAt = Instant.now().toString()
+        )
+        if (better.id == b.id) recordEvidence(id, EvidenceActivity.branchImproved.name, true, comparison.reason, "同父分支比较")
+        persist()
+        return comparison
     }
 
     fun dueCapsules(now: Instant = Instant.now()): List<ScenarioCapsule> = capsules.filter {
@@ -143,7 +191,7 @@ class CapsuleStore(context: Context) {
 
     fun updateProfile(value: LearnerProfile) { profile = value; persistProfile() }
 
-    fun exportJson(): String = JSONObject().put("schemaVersion", 4).put("profile", profileJson(profile))
+    fun exportJson(): String = JSONObject().put("schemaVersion", 5).put("profile", profileJson(profile))
         .put("capsules", JSONArray(capsules.map(ScenarioCapsule::toJson))).toString(2)
 
     private fun persist() { prefs.edit().putString("capsules", JSONArray(capsules.map(ScenarioCapsule::toJson)).toString()).apply() }

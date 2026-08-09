@@ -38,8 +38,9 @@ class RewriteService(private val config: ConfigurationStore) {
     private suspend fun mock(source: String, rehearsal: RehearsalUpdate?): RewriteResponse {
         delay(450)
         if (rehearsal?.active == true) {
-            val isSetup = listOf("开始三轮", "开始小剧场", "SCENE_START", "生成迁移任务").any(source::contains)
-            val passed = if (isSetup) null else Regex("[A-Za-z]+").findAll(source).count() >= 4
+            val isSetup = listOf("开始五轮", "开始小剧场", "SCENE_START", "生成迁移任务").any(source::contains)
+            val userEnded = "SCENE_END" in source
+            val passed = if (isSetup || userEnded) null else Regex("[A-Za-z]+").findAll(source).count() >= 4
             val nextTurn = if (passed == true) rehearsal.turn + 1 else rehearsal.turn
             val lower = source.lowercase()
             val commanding = listOf("you must", "stop now", "have to stop").any(lower::contains)
@@ -53,40 +54,60 @@ class RewriteService(private val config: ConfigurationStore) {
             val priorState = rehearsal.sceneState ?: SceneStateSnapshot(stance = rehearsal.sceneDefinition?.initialStance ?: "暂不接受")
             val progress = if (isSetup || passed == false) priorState.goalProgress else (priorState.goalProgress + if (supportive) 30 else 12).coerceAtMost(100)
             val maxTurns = rehearsal.sceneDefinition?.maxTurns ?: 8
-            val status = if (progress >= 75) "achieved" else if (nextTurn >= maxTurns) "closed" else "continuing"
-            val completed = passed == true && (rehearsal.stage in setOf("recall", "transfer") || status != "continuing")
-            val variations = listOf("对方先不接受", "对方误解了你的意思", "对方提出新的条件")
-            val variation = if (rehearsal.stage == "recall") null else variations[nextTurn.coerceAtMost(2)]
+            val status = if (userEnded) "userEnded" else if (nextTurn >= 5 && progress >= 75) "achieved" else if (nextTurn >= maxTurns) "softLimit" else "continuing"
+            val completed = userEnded || (passed == true && (rehearsal.stage in setOf("recall", "transfer") || status == "achieved"))
+            val variations = listOf("对方先不接受", "对方追问原因", "对方误解了你的意思", "对方提出新的条件", "对方要求一个可执行的下一步")
+            val variation = if (rehearsal.stage == "recall") null else variations[(nextTurn - 1).coerceIn(0, 4)]
             val roleReply = when {
                 isSetup -> "You said you wanted to talk about my smoking. What's on your mind?"
-                rehearsal.stage == "recall" -> null
+                rehearsal.stage == "recall" || userEnded -> null
                 commanding -> "I know you mean well, but don't tell me what I have to do."
                 status == "achieved" -> "All right. I can't promise it'll be easy, but I'll talk to a doctor and make a plan."
                 nextTurn <= 1 -> "I know you’re worried, but quitting isn't as easy as you think."
                 supportive -> "What kind of help do you think would actually make a difference?"
                 else -> "Do you mean you want me to stop immediately?"
             }
-            val feedback = if (isSetup) null else CoachTurnFeedback(
+            val feedback = if (isSetup || userEnded) null else CoachTurnFeedback(
                 original = source,
                 improved = if (commanding || passed == false) "Dad, I'm really worried about your health. Would you consider quitting smoking?" else polishedSource,
                 category = if (commanding) "语气" else if (passed == false) "表达完整性" else if (formIssue) "自然度与搭配" else "自然度",
                 explanationChinese = if (commanding) "用 Would you consider…? 给对方回应空间，减少命令感。" else if (passed == false) "先用完整英文保留核心意图。" else if (formIssue) "口语里更常用 I'm worried；加 really 自然强化关心，health 是名词，healthy 是形容词。" else "这轮表达清楚，继续根据对方回应推进。",
                 priority = if (commanding || passed == false || formIssue) "high" else "normal"
             )
-            val isKey = !isSetup && (commanding || passed == false || nextTurn in setOf(1, 2))
+            val isKey = !isSetup && !userEnded && (commanding || passed == false || nextTurn in setOf(1, 2))
+            val previousTurns = rehearsal.pathContext?.recentTurns.orEmpty()
+            val previousLearnerLine = previousTurns.lastOrNull { it.startsWith("Learner: ") }?.removePrefix("Learner: ")
+            val evidenceLine = if (userEnded) previousLearnerLine ?: "尚无有效用户回答" else polishedSource
             val state = SceneStateSnapshot(
                 emotion = if (commanding) "防御" else if (supportive) "愿意继续谈" else priorState.emotion,
                 stance = if (commanding) "更抗拒" else if (progress >= 45) "开始考虑" else priorState.stance,
                 goalProgress = progress, unresolvedConflict = if (progress < 75) "如何把关心转化为可执行的戒烟计划" else "",
                 turn = nextTurn, status = status
             )
+            val nextTask = if (completed) NextLearningTask(if (isKey) "branchReplay" else "singleVariableTransfer", if (isKey) "回到关键节点，换一种表达重新回答。" else "只改变一个外部条件，再完成相同沟通目标。", "检验表达是否能在变化中独立调用。", rehearsal.parentNodeId) else null
+            val debriefReport = if (completed) DebriefReport(
+                if (status == "achieved") "形成下一步" else if (status == "userEnded") "用户主动结束" else "暂未解决",
+                if (status == "achieved") "连续回应变化后形成了可执行下一步。" else if (status == "userEnded") "用户选择在当前节点结束，复盘只引用已发生的对话。" else "达到八轮软上限，核心分歧仍未解决。",
+                listOf("持续回应对方的新信息", "保持关心而非指责"), evidenceLine, rehearsal.parentNodeId,
+                feedback?.category ?: "保持连续回应", feedback?.improved ?: evidenceLine,
+                feedback?.explanationChinese ?: "继续用具体、可协商的下一步推动沟通。", rehearsal.parentNodeId,
+                nextTask, previousTurns + if (userEnded) emptyList() else listOf("Learner: $source", "Role: ${roleReply.orEmpty()}")
+            ) else null
+            val newTurns = if (isSetup || userEnded) emptyList() else listOf("Learner: $source", "Role: ${roleReply.orEmpty()}")
+            val pathContext = PathContext(rehearsal.pathContext?.summary ?: "围绕“${rehearsal.sceneDefinition?.userGoal ?: rehearsal.goal}”进行真实沟通彩排。",
+                rehearsal.pathContext?.establishedFacts ?: listOfNotNull(rehearsal.sceneDefinition?.background), rehearsal.pathContext?.revealedFacts.orEmpty(), rehearsal.pathContext?.userCommitments.orEmpty(),
+                if (status == "achieved") listOf("愿意讨论下一步") else rehearsal.pathContext?.roleCommitments.orEmpty(),
+                if (status == "continuing") listOf("如何形成可执行下一步") else emptyList(),
+                (previousTurns + newTurns).takeLast(10),
+                rehearsal.pathContext?.immutableConstraints ?: listOfNotNull(rehearsal.sceneDefinition?.relationship, rehearsal.sceneDefinition?.roleGoal))
             val update = rehearsal.copy(active=!completed, aiTurn=roleReply,
                 debrief=if(isSetup) null else if(passed==true) "核心意图和语气可用。" else "请用一句完整英文再表达一次。",
                 turn=nextTurn,passed=passed,completed=completed,variation=variation,sceneState=state,coachFeedback=feedback,
                 branchSignal=BranchSignal(isKey,if(isKey)"这一选择明显改变了角色态度，适合从这里尝试另一种回应。" else "",if(isKey)listOf("先表达担心","提出一起寻找帮助") else emptyList()),
-                endingDecision=EndingDecision(status,if(status=="achieved")"沟通目标已形成可执行承诺" else if(status=="closed")"达到八轮软上限，自然收束" else "冲突仍可继续推进",false))
+                endingDecision=EndingDecision(status,if(status=="achieved")"沟通目标已形成可执行承诺" else if(status=="userEnded")"用户主动结束，已按真实回合生成复盘" else if(status=="softLimit")"达到八轮软上限，可继续或结束复盘" else "冲突仍可继续推进",false),
+                pathContext=pathContext,debriefReport=debriefReport,nextTask=nextTask)
             return RewriteResponse(CoachIntent.practice,
-                if(isSetup) "我会连续改变一个条件。先直接回应对方，三轮结束后再集中反馈。" else if(passed==true) "你表达了核心意图，而且语气可以用于这个场景。" else "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。",
+                if(isSetup) "我会根据你的回答自然追问、拒绝或改变条件。先直接回应对方，至少五个有效回合后再集中复盘。" else if(passed==true) "你表达了核心意图，而且语气可以用于这个场景。" else "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。",
                 source,null,null,emptyList(),emptyList(),emptyList(),false,
                 if(completed) listOf("练习迁移") else listOf("继续回应"),2,.98,rehearsalUpdate=update,
                 skillTrace=listOf(SkillTrace("assess-learner-performance","local-mock","applied")),
@@ -180,5 +201,7 @@ Input: $transcript
         .put("role", it.role).put("goal", it.goal).put("turn", it.turn).put("mode", it.mode.name)
         .put("variation", it.variation).put("referenceExpression", it.referenceExpression)
         .put("sceneDefinition", it.sceneDefinition?.toJson()).put("sceneState", it.sceneState?.toJson())
-        .put("parentNodeId", it.parentNodeId).put("branchId", it.branchId)
+        .put("parentNodeId", it.parentNodeId).put("branchId", it.branchId).put("pathContext", it.pathContext?.toJson())
+        .put("debriefReport", it.debriefReport?.toJson()).put("branchComparison", it.branchComparison?.toJson())
+        .put("nextTask", it.nextTask?.toJson())
 }

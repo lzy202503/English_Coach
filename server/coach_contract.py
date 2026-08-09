@@ -71,6 +71,30 @@ def validate_response(value: Any, source_text: str) -> dict[str, Any]:
         raise ContractError("metrics must be an object")
     if not str(value.get("coachReplyChinese", "")).strip():
         raise ContractError("coachReplyChinese is required")
+    update = value.get("rehearsalUpdate")
+    if update is not None:
+        if not isinstance(update, dict):
+            raise ContractError("rehearsalUpdate must be an object or null")
+        turn = update.get("turn")
+        if turn is not None and (not isinstance(turn, int) or turn < 0):
+            raise ContractError("rehearsalUpdate.turn must be a non-negative integer")
+        if update.get("completed") is True and update.get("stage") == "theater" and isinstance(turn, int) and turn < 5:
+            status = ((update.get("endingDecision") or {}).get("status"))
+            if status not in {"userEnded", "safetyEnded", "failed"}:
+                raise ContractError("theater cannot complete before five learner turns")
+        debrief = update.get("debriefReport")
+        if debrief is not None:
+            if not isinstance(debrief, dict) or not str(debrief.get("outcomeReason", "")).strip():
+                raise ContractError("debriefReport requires outcomeReason")
+            worked = debrief.get("whatWorked")
+            if not isinstance(worked, list) or len(worked) > 3:
+                raise ContractError("debriefReport.whatWorked must contain at most three items")
+        comparison = update.get("branchComparison")
+        if comparison is not None:
+            if not isinstance(comparison, dict) or not comparison.get("parentNodeId"):
+                raise ContractError("branchComparison requires a shared parentNodeId")
+            if comparison.get("branchAId") == comparison.get("branchBId"):
+                raise ContractError("branchComparison requires two distinct branches")
     source_numbers = set(re.findall(r"\d+(?:[.,:]\d+)*", source_text))
     if source_numbers:
         released = " ".join(

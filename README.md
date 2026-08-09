@@ -1,4 +1,4 @@
-# AI 情境英语教练 v2.3
+# AI 情境英语教练 v2.4
 
 帮助中文母语学习者在真实场景中，把英语说准确、说得体、说得出来。
 
@@ -17,7 +17,7 @@
 - 删除无证据的掌握百分比和四档自评；能力状态只由可追溯的学习行为推进，复习排期自动生成。
 - 场景回答优先给可直接使用的英语，并比较温和、协作、坚定版本的词组和句式差异，避免退化成泛泛的“语文/沟通教练”。
 - 22 个可校验运行时 Skill 管控路由、混输理解、意义保持、语用、教学、角色一致性、剧情分支、学习证据、隐私和评测。
-- App 内自动测评和人工测试：168 条用例，84 条自动文字 + 84 条语音/系统；结果与耗时自动保存并导出 CSV/JSON。
+- App 内自动测评和人工测试：178 条用例，84 条自动文字 + 94 条语音/系统/人工；其中新增 10 条完整五至八轮场景，结果与耗时自动保存并导出 CSV/JSON。
 - Mock、Skill 后端、OpenAI-compatible 开发直连三种运行方式。
 
 ## 架构
@@ -46,7 +46,7 @@ flowchart TB
 | `NativeEnglishDemo.xcodeproj` / `NativeEnglishDemo/` | iOS 工程与 Swift 源码 |
 | `android/` | Android Studio 工程与 Kotlin 源码 |
 | `server/` | 零 Web 框架 Skill API、22 个 Skill、FSRS、契约和测试 |
-| `test-data/` | v1 回归集与 v2 补充集，共 168 条 |
+| `test-data/` | v1 回归集与 v2 补充集，共 178 条 |
 | `SKILLS_GUIDE.md` | 每个运行时 Skill 的职责和维护方法 |
 | `TESTING_GUIDE.md` | 指标、用例逻辑、覆盖比例、执行与导出 |
 | `docs/product/PRODUCT_PRD.md` | 整产品PRD：定义、流程、需求、技术、指标、测试数据、模型依据和风险 |
@@ -123,7 +123,7 @@ cd android
 gradlew.bat :app:assembleDebug --offline --no-daemon
 ```
 
-当前已验证：12 项后端测试通过（含分支剧场、学习证据、真实供应商协议路径与`response_format`兼容降级）；22 个 Skill 全部通过包校验；Android `assembleDebug` 成功；168 条测试数据可解析且两端均已接入。尚未执行外部真实 LLM 质量跑批、iOS Xcode 编译和双平台真机语音矩阵，不能把Mock结果描述为模型质量结论。
+当前已验证：16 项后端测试通过（含五轮门槛、八轮软上限、主动结束复盘、分支剧场、学习证据、真实供应商协议路径与`response_format`兼容降级）；22 个 Skill 全部通过包校验；Android 2.4.0 `assembleDebug` 成功；178 条测试数据可解析且两端均已接入。尚未执行外部真实 LLM 质量跑批、iOS Xcode 编译和双平台真机语音矩阵，不能把 Mock 结果描述为模型质量结论。
 
 ## 隐私与限制
 

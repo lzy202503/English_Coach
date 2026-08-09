@@ -5,7 +5,7 @@
   "properties": {
     "passed": {"type": "boolean"},
     "completed": {"type": "boolean"},
-    "turn": {"type": "integer", "minimum": 0, "maximum": 3},
+    "turn": {"type": "integer", "minimum": 0},
     "debrief": {"type": "string"},
     "aiTurn": {"type": ["string", "null"]},
     "variation": {"type": ["string", "null"]}

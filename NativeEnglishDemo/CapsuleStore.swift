@@ -31,7 +31,7 @@ enum CapabilityStage: String, Codable, CaseIterable {
     var nextAction: String {
         switch self {
         case .captured: return "主动回忆一句"
-        case .recalled: return "三轮变式应答"
+        case .recalled: return "至少五轮情境应答"
         case .responded: return "单变量迁移"
         case .transferred: return "记录真实使用"
         case .usedInRealLife: return "巩固薄弱点"
@@ -46,6 +46,10 @@ struct LearningEvidence: Codable, Identifiable {
     let summary: String
     let createdAt: Date
     let variation: String?
+}
+
+enum EvidenceActivity: String, Codable, CaseIterable {
+    case recallPassed, responsePassed, branchImproved, transferPassed, delayedRecallPassed, realUseConfirmed
 }
 
 struct DialogueNode: Codable, Identifiable, Equatable {
@@ -100,6 +104,9 @@ struct ScenarioCapsule: Codable, Identifiable {
     var dialogueNodes: [DialogueNode]?
     var handbook: SceneHandbook?
     var activeNodeId: UUID?
+    var latestDebrief: DebriefReport?
+    var latestBranchComparison: BranchComparison?
+    var nextTask: NextLearningTask?
 
     var summaryForRequest: CapsuleSummary { .init(id: id, title: title, summary: summary, expressions: expressions) }
     var effectiveStage: CapabilityStage { capabilityStage ?? .captured }
@@ -169,7 +176,8 @@ final class CapsuleStore: ObservableObject {
                 background: proposal.summary, roleName: roleName(for: proposal.relationship), relationship: proposal.relationship,
                 userGoal: proposal.goal, roleGoal: "维护自己的立场，同时对合理关切作出真实回应",
                 initialStance: "暂不接受，但愿意听完", hiddenFacts: [], maxTurns: 8
-            ), dialogueNodes: [], handbook: .empty, activeNodeId: nil
+            ), dialogueNodes: [], handbook: .empty, activeNodeId: nil,
+            latestDebrief: nil, latestBranchComparison: nil, nextTask: nil
         )
         capsules.insert(value, at: 0); persist(); return value
     }
@@ -234,21 +242,66 @@ final class CapsuleStore: ObservableObject {
     func recordEvidence(_ id: UUID, activity: String, passed: Bool, summary: String, variation: String? = nil) {
         guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
         let current = capsules[index]
-        let turns = (current.successfulRehearsalTurns ?? 0) + (["rehearsalTurn", "rehearsal"].contains(activity) && passed ? 1 : 0)
+        let normalized: EvidenceActivity? = {
+            if let exact = EvidenceActivity(rawValue: activity) { return exact }
+            switch activity {
+            case "recall": return .recallPassed
+            case "rehearsal", "rehearsalTurn", "theater": return .responsePassed
+            case "transfer": return .transferPassed
+            case "realWorldUse": return .realUseConfirmed
+            default: return nil
+            }
+        }()
+        let turns = (current.successfulRehearsalTurns ?? 0) + (normalized == .responsePassed && passed ? 1 : 0)
         var stage = current.effectiveStage
-        if passed {
-            if activity == "realWorldUse" { stage = .usedInRealLife }
-            else if activity == "transfer", stage.rawOrder >= CapabilityStage.responded.rawOrder { stage = .transferred }
-            else if activity == "rehearsal", variation != nil { stage = .responded }
-            else if activity == "recall" { stage = maxStage(stage, .recalled) }
+        if passed, let normalized {
+            if normalized == .realUseConfirmed { stage = .usedInRealLife }
+            else if normalized == .transferPassed, stage.rawOrder >= CapabilityStage.responded.rawOrder { stage = .transferred }
+            else if normalized == .branchImproved || (normalized == .responsePassed && turns >= 5) { stage = maxStage(stage, .responded) }
+            else if normalized == .recallPassed || normalized == .delayedRecallPassed { stage = maxStage(stage, .recalled) }
         }
         var evidence = current.evidence ?? []
-        evidence.append(.init(id: UUID(), activity: activity, passed: passed, summary: summary, createdAt: Date(), variation: variation))
+        evidence.append(.init(id: UUID(), activity: normalized?.rawValue ?? activity, passed: passed, summary: summary, createdAt: Date(), variation: variation))
         capsules[index].capabilityStage = stage
         capsules[index].evidence = Array(evidence.suffix(50))
         capsules[index].successfulRehearsalTurns = turns
         capsules[index].updatedAt = Date()
         persist()
+    }
+
+    func recordLearningArtifacts(_ id: UUID, debrief: DebriefReport?, comparison: BranchComparison?, nextTask: NextLearningTask?) {
+        guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
+        if let debrief { capsules[index].latestDebrief = debrief }
+        if let comparison { capsules[index].latestBranchComparison = comparison }
+        capsules[index].nextTask = nextTask ?? debrief?.nextTask ?? capsules[index].nextTask
+        capsules[index].updatedAt = Date()
+        persist()
+    }
+
+    @discardableResult
+    func compareSiblingBranches(_ capsuleID: UUID, parentNodeID: UUID?) -> BranchComparison? {
+        guard let index = capsules.firstIndex(where: { $0.id == capsuleID }) else { return nil }
+        let candidates = (capsules[index].dialogueNodes ?? []).filter { $0.parentNodeId == parentNodeID }
+        guard candidates.count >= 2 else { return nil }
+        let a = candidates[candidates.count - 2], b = candidates[candidates.count - 1]
+        guard a.branchId != b.branchId else { return nil }
+        let better = b.sceneState.goalProgress >= a.sceneState.goalProgress ? b : a
+        let comparison = BranchComparison(
+            parentNodeId: parentNodeID?.uuidString ?? "root", branchAId: a.branchId, branchBId: b.branchId,
+            meaningAccuracy: "两条路线均保留原始场景事实；请重点比较请求是否清楚。",
+            languageNaturalness: "\(b.feedback?.improved ?? b.userText) 更适合作为第二次尝试的完整表达。",
+            relationshipEffect: "路线A使角色态度变为“\(a.sceneState.stance)”；路线B变为“\(b.sceneState.stance)”。",
+            goalEffect: "路线A进展为\(a.sceneState.goalProgress)，路线B为\(b.sceneState.goalProgress)；这里只用于解释变化，不作为掌握分数。",
+            keyDifference: "\(a.feedback?.category ?? "表达选择") 与 \(b.feedback?.category ?? "表达选择") 造成了不同角色反应。",
+            recommendedUse: "直接表达适合紧急边界；协商式表达适合需要维护长期关系的场景。",
+            betterForCurrentGoal: better.branchId, reason: "该路线在不改变既有事实的前提下带来更有利的角色反应或目标进展。",
+            sourceNodeIds: [a.id.uuidString, b.id.uuidString]
+        )
+        capsules[index].latestBranchComparison = comparison
+        capsules[index].nextTask = .init(type: "singleVariableTransfer", prompt: "保持更有效的表达结构，只改变一个外部条件再试一次。", reason: "验证改善是否可以迁移。", sourceNodeId: better.id.uuidString)
+        if better.id == b.id { recordEvidence(capsuleID, activity: EvidenceActivity.branchImproved.rawValue, passed: true, summary: comparison.reason, variation: "同父分支比较") }
+        persist()
+        return comparison
     }
 
     func dueCapsules(at date: Date = Date()) -> [ScenarioCapsule] { capsules.filter { $0.review.due <= date } }
@@ -264,7 +317,7 @@ final class CapsuleStore: ObservableObject {
 
     func exportURL() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("scenario-capsules.json")
-        try encoder.encode(Envelope(schemaVersion: 4, profile: profile, capsules: capsules)).write(to: url, options: .atomic)
+        try encoder.encode(Envelope(schemaVersion: 5, profile: profile, capsules: capsules)).write(to: url, options: .atomic)
         return url
     }
 
@@ -274,7 +327,7 @@ final class CapsuleStore: ObservableObject {
     }
 
     private func persist() {
-        guard let data = try? encoder.encode(Envelope(schemaVersion: 4, profile: profile, capsules: capsules)) else { return }
+        guard let data = try? encoder.encode(Envelope(schemaVersion: 5, profile: profile, capsules: capsules)) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 

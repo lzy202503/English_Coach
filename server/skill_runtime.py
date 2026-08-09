@@ -174,12 +174,13 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
             "emotion": "平静", "stance": scene_definition.get("initialStance", "谨慎"),
             "goalProgress": 0, "unresolvedConflict": "是否愿意采取戒烟行动", "turn": turn, "status": "continuing",
         }
-        is_setup = any(marker in source for marker in ("开始三轮", "开始小剧场", "SCENE_START", "生成迁移任务", "请和我模拟"))
+        is_setup = any(marker in source for marker in ("开始五轮", "开始小剧场", "SCENE_START", "生成迁移任务", "请和我模拟"))
+        user_requested_end = "SCENE_END" in source
         english_words = re.findall(r"[A-Za-z]+", source)
-        passed = None if is_setup else len(english_words) >= 4
+        passed = None if is_setup or user_requested_end else len(english_words) >= 4
         next_turn = turn if is_setup or passed is False else turn + 1
-        variations = ["对方先不接受", "对方误解了你的意思", "对方提出新的条件"]
-        variation = None if activity == "recall" else variations[min(next_turn, 2)]
+        variations = ["对方先不接受", "对方追问原因", "对方误解了你的意思", "对方提出新的条件", "对方要求一个可执行的下一步"]
+        variation = None if activity == "recall" else variations[min(max(next_turn - 1, 0), len(variations) - 1)]
         lower = source.lower()
         commanding = any(phrase in lower for phrase in ("you must", "stop now", "have to stop"))
         supportive = any(phrase in lower for phrase in ("worried", "care about", "together", "help you", "consider"))
@@ -187,16 +188,22 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
         previous_progress = int(previous_state.get("goalProgress") or 0)
         progress = previous_progress if is_setup or passed is False else min(100, previous_progress + (30 if supportive else 12))
         max_turns = int(scene_definition.get("maxTurns") or 8)
-        status = "achieved" if progress >= 75 else "closed" if next_turn >= max_turns else "continuing"
-        completed = bool(passed) and (activity in {"recall", "transfer"} or status != "continuing")
+        # A good first sentence is not evidence of sustained communication. The scene may
+        # achieve its goal only after five learner-answer turns; turn eight is a soft limit.
+        status = "userEnded" if user_requested_end else "achieved" if next_turn >= 5 and progress >= 75 else "softLimit" if next_turn >= max_turns else "continuing"
+        completed = user_requested_end or (bool(passed) and (activity in {"recall", "transfer"} or status == "achieved"))
         if is_setup:
             debrief = None
+        elif user_requested_end:
+            debrief = "已按你的选择结束，并基于已完成的真实回合生成复盘。"
         elif passed:
-            debrief = "你表达了核心意图，而且语气可以用于这个场景。" if activity != "rehearsal" or completed else "这轮意思清楚；先继续应对变化，三轮后再集中修正。"
+            debrief = "你表达了核心意图，而且语气可以用于这个场景。" if activity != "rehearsal" or completed else f"这轮意思清楚；已完成{next_turn}个有效回合，至少五轮后再集中复盘。"
         else:
             debrief = "目前还不能确认你能独立表达。请用一句完整英文保留核心意图，再试一次。"
         if is_setup:
             ai_turn = "You said you wanted to talk about my smoking. What's on your mind?"
+        elif user_requested_end:
+            ai_turn = None
         elif activity == "recall":
             ai_turn = None
         elif commanding:
@@ -211,7 +218,7 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
             ai_turn = "Do you mean you want me to stop immediately?"
         improved = "Dad, I'm really worried about your health. Would you consider quitting smoking?"
         polished_source = "Dad, I'm really worried about your health." if form_issue else source
-        feedback = None if is_setup else {
+        feedback = None if is_setup or user_requested_end else {
             "original": source, "improved": improved if commanding or passed is False else polished_source,
             "category": "语气" if commanding else "表达完整性" if passed is False else "自然度与搭配" if form_issue else "自然度",
             "explanationChinese": "用 Would you consider…? 给对方回应空间，减少命令感。" if commanding else
@@ -219,13 +226,67 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
                 "口语里更常用 I'm worried；加 really 自然强化关心，health 是名词，healthy 是形容词。" if form_issue else "这轮表达清楚，继续根据对方回应推进。",
             "priority": "high" if commanding or passed is False or form_issue else "normal",
         }
-        is_key = bool(not is_setup and (commanding or passed is False or next_turn in {1, 2}))
+        is_key = bool(not is_setup and not user_requested_end and (commanding or passed is False or next_turn in {1, 2}))
         scene_state = {
             "emotion": "防御" if commanding else "愿意继续谈" if supportive else previous_state.get("emotion", "平静"),
             "stance": "更抗拒" if commanding else "开始考虑" if progress >= 45 else previous_state.get("stance", "谨慎"),
-            "goalProgress": progress, "unresolvedConflict": "如何把关心转化为可执行的戒烟计划" if progress < 75 else "",
+            "goalProgress": progress, "unresolvedConflict": "如何把关心转化为可执行的戒烟计划" if status == "continuing" else "",
             "turn": next_turn, "status": status,
         }
+        prior_context = learning.get("pathContext") or {}
+        recent_turns = list(prior_context.get("recentTurns") or [])
+        prior_learner_lines = [item.removeprefix("Learner: ") for item in recent_turns if item.startswith("Learner: ")]
+        if not is_setup:
+            recent_turns.extend([f"Learner: {source}", f"Role: {ai_turn or ''}"])
+        path_context = {
+            "summary": prior_context.get("summary") or f"围绕“{scene_definition.get('userGoal', title)}”进行真实沟通彩排。",
+            "establishedFacts": list(prior_context.get("establishedFacts") or [scene_definition.get("background", "")]),
+            "revealedFacts": list(prior_context.get("revealedFacts") or []),
+            "userCommitments": list(prior_context.get("userCommitments") or []),
+            "roleCommitments": list(prior_context.get("roleCommitments") or ([] if status != "achieved" else ["愿意讨论一个可执行的下一步"])),
+            "unresolvedIssues": [] if status == "achieved" else [scene_state["unresolvedConflict"]],
+            "recentTurns": [item for item in recent_turns if item][-10:],
+            "immutableConstraints": list(prior_context.get("immutableConstraints") or [scene_definition.get("relationship", ""), scene_definition.get("roleGoal", "")]),
+        }
+        next_task = None
+        debrief_report = None
+        if completed:
+            next_task = {
+                "type": "branchReplay" if is_key else "singleVariableTransfer",
+                "prompt": "回到关键节点，先表达关心，再提出一个可执行的小步骤。" if is_key else "只改变对方立场，再完成一次相同沟通目标。",
+                "reason": "这能检验你是否能在变化中独立调用表达。",
+                "sourceNodeId": learning.get("parentNodeId"),
+            }
+            debrief_report = {
+                "outcome": "形成下一步" if status == "achieved" else "用户主动结束" if status == "userEnded" else "暂未解决",
+                "outcomeReason": "用户持续回应了角色变化，并把关心转成了可讨论的下一步。" if status == "achieved" else "用户选择在当前节点结束，复盘只引用已发生的对话。" if status == "userEnded" else "达到八轮软上限，仍有一个核心分歧未解决。",
+                "whatWorked": ["持续回应对方的新信息", "保持了关心而非指责的语气"],
+                "bestLine": prior_learner_lines[-1] if user_requested_end and prior_learner_lines else polished_source,
+                "bestLineNodeId": learning.get("parentNodeId"),
+                "priorityCorrection": feedback["category"] if feedback else "保持连续回应",
+                "improvedLine": feedback["improved"] if feedback else (prior_learner_lines[-1] if user_requested_end and prior_learner_lines else polished_source),
+                "explanationChinese": feedback["explanationChinese"] if feedback else "继续用具体、可协商的下一步推动沟通。",
+                "recommendedNodeId": learning.get("parentNodeId"),
+                "nextTask": next_task,
+                "referenceDialogue": path_context["recentTurns"],
+            }
+        branch_comparison = None
+        if activity == "compare":
+            candidates = learning.get("branchCandidates") or []
+            if len(candidates) >= 2 and candidates[0].get("parentNodeId") == candidates[1].get("parentNodeId"):
+                branch_comparison = {
+                    "parentNodeId": str(candidates[0].get("parentNodeId") or ""),
+                    "branchAId": str(candidates[0].get("branchId") or "A"), "branchBId": str(candidates[1].get("branchId") or "B"),
+                    "meaningAccuracy": "两条路线都保留核心关心；第二条请求更具体。",
+                    "languageNaturalness": "第二条使用开放式问法，更接近日常家庭沟通。",
+                    "relationshipEffect": "第一条更直接；第二条给对方更多自主空间。",
+                    "goalEffect": "第二条更容易形成可执行下一步。",
+                    "keyDifference": "命令式 stop 与协商式 Would you consider 的差异。",
+                    "recommendedUse": "紧急情况可直接；敏感长期问题优先协商式表达。",
+                    "betterForCurrentGoal": str(candidates[1].get("branchId") or "B"),
+                    "reason": "当前目标同时要求劝说和维持关系。",
+                    "sourceNodeIds": [str(item.get("nodeId") or "") for item in candidates[:2]],
+                }
         rehearsal_update = {
             "active": not completed, "stage": activity, "role": learning.get("role") or "对话对象",
             "goal": learning.get("goal") or title, "aiTurn": ai_turn, "debrief": debrief,
@@ -234,8 +295,10 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
             "mode": mode, "sceneDefinition": scene_definition, "sceneState": scene_state,
             "coachFeedback": feedback,
             "branchSignal": {"isKey": is_key, "reason": "这一选择明显改变了角色态度，适合从这里尝试另一种回应。" if is_key else "", "suggestedAlternatives": ["先表达担心", "提出一起寻找帮助"] if is_key else []},
-            "endingDecision": {"status": status, "reason": "沟通目标已形成可执行承诺" if status == "achieved" else "达到八轮软上限，自然收束" if status == "closed" else "冲突仍可继续推进", "canRecover": status == "failed"},
+            "endingDecision": {"status": status, "reason": "沟通目标已形成可执行承诺" if status == "achieved" else "用户主动结束，已按真实回合生成复盘" if status == "userEnded" else "达到八轮软上限，可继续或结束复盘" if status == "softLimit" else "冲突仍可继续推进", "canRecover": status == "failed"},
             "parentNodeId": learning.get("parentNodeId"), "branchId": learning.get("branchId") or "main",
+            "pathContext": path_context, "debriefReport": debrief_report,
+            "branchComparison": branch_comparison, "nextTask": next_task,
         }
     return {
         "contractVersion": 2, "intent": intent, "routeConfidence": 0.93,
@@ -277,12 +340,17 @@ recommendedExpressions items use english, chinese, register, rationaleChinese.
 learningPoints items use title, explanationChinese, example.
 During an active rehearsalState, rehearsalUpdate also returns turn, passed, completed,
 variation, referenceExpression, mode, sceneDefinition, sceneState, coachFeedback, branchSignal,
-endingDecision, parentNodeId, and branchId. `passed` is null for an AI setup turn. Never award
+endingDecision, parentNodeId, branchId, pathContext, debriefReport, branchComparison, and nextTask.
+`passed` is null for an AI setup turn. Count only learner answers that respond to new role information.
+Do not complete a theater merely because the goal appears achieved before five effective learner turns.
+At turn eight return a soft-limit ending choice. Never award
 progress for viewing, copying, a setup command, time spent, or self-rating. For a learner
 answer, judge usable meaning and pragmatic fit, give at most one correction, and keep the
 reference expression private until feedback.
 roleReply belongs only in rehearsalUpdate.aiTurn. It must stay in character and must not teach.
 Update state only from the active root-to-node path. Never use sibling or future branch content.
+When a scene ends, return one source-linked debriefReport and exactly one nextTask. Compare branches
+only when both candidates share the same parent node; use qualitative conclusions, never a total score.
 capsuleProposal must be null unless a meaningful scene exists and must require confirmation.
 Do not fabricate pronunciation evidence. Preserve names, numbers, dates, negation and commitment.
 Use concise Chinese explanation and English target expressions. Do not reveal hidden reasoning.
