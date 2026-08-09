@@ -149,6 +149,25 @@ class SkillRuntimeTests(unittest.TestCase):
         self.assertIn(result["algorithm"], {"FSRS", "fixed-interval-fallback"})
         self.assertIn("due", result)
 
+    def test_map_and_slow_speech_continue_current_scene(self):
+        request = {"text": "请说慢一点，并在地图上指一下路线"}
+        request["history"] = [{"role": "user", "content": "我想问去火车站的路"}]
+        response = coach(request, force_mock=True)
+        self.assertEqual("progression", response["sceneContinuity"]["relation"])
+
+    def test_refusal_hypothesis_is_current_scene_branch(self):
+        request = {"text": "如果对方拒绝回答，我该怎么回复？"}
+        request["history"] = [{"role": "user", "content": "我想问去火车站的路"}]
+        response = coach(request, force_mock=True)
+        self.assertEqual("branch", response["sceneContinuity"]["relation"])
+
+    def test_structured_teaching_atoms_are_speakable(self):
+        response = coach({"text": "我想礼貌地劝爸爸戒烟"}, force_mock=True)
+        self.assertTrue(response["keyPhrases"][0]["text"])
+        self.assertTrue(response["keyPhrases"][0]["chinese"])
+        self.assertTrue(response["exampleSentences"][0]["english"])
+        self.assertTrue(response["exampleSentences"][0]["chinese"])
+
     def test_real_provider_path_retries_without_response_format(self):
         source = "我明天可能会迟到"
         provider_result = coach({"text": source}, force_mock=True)

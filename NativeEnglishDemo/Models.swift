@@ -209,6 +209,11 @@ struct ResponseMetrics: Codable {
     let outputTokens: Int?
 }
 
+struct RequestExpression: Codable { let english: String; let chinese: String; let explanationChinese: String }
+struct KeyPhrase: Codable, Identifiable { var id: String { text + chinese }; let text: String; let chinese: String; let noteChinese: String; let language: String }
+struct ExampleSentence: Codable, Identifiable { var id: String { english + chinese }; let english: String; let chinese: String; let relatedPhrase: String? }
+struct SceneContinuity: Codable { let relation: String; let reasonChinese: String; let parentNodeHint: String? }
+
 struct RewriteResponse: Codable {
     let intent: CoachIntent
     let coachReplyChinese: String
@@ -230,6 +235,10 @@ struct RewriteResponse: Codable {
     var skillTrace: [SkillTrace]? = nil
     var metrics: ResponseMetrics? = nil
     var warnings: [String]? = nil
+    var requestExpression: RequestExpression? = nil
+    var keyPhrases: [KeyPhrase]? = nil
+    var exampleSentences: [ExampleSentence]? = nil
+    var sceneContinuity: SceneContinuity? = nil
 }
 
 enum MessageRole: String, Codable { case user, assistant }

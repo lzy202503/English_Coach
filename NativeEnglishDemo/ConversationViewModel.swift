@@ -17,6 +17,8 @@ final class ConversationViewModel: ObservableObject {
     }
     @Published var errorMessage: String?
     @Published var pendingCapsule: (source: String, proposal: CapsuleProposal)?
+    @Published var autoSavedCapsuleTitle: String?
+    private var activeConversationCapsuleID: UUID?
     @Published var rehearsalState: RehearsalUpdate?
     @Published var learningPrompt: String?
     @Published var theaterSurface: TheaterSurface?
@@ -83,6 +85,9 @@ final class ConversationViewModel: ObservableObject {
         messages = []
         errorMessage = nil
         rehearsalState = nil
+        activeConversationCapsuleID = nil
+        autoSavedCapsuleTitle = nil
+        pendingCapsule = nil
         learningCapsuleID = nil
         learningActivity = nil
         learningPrompt = nil
@@ -299,7 +304,12 @@ final class ConversationViewModel: ObservableObject {
                 }
             }
             if response.rehearsalUpdate?.completed == true { learningPrompt = nil }
-            if let proposal = response.capsuleProposal { pendingCapsule = (transcript, proposal) }
+            if let proposal = response.capsuleProposal {
+                let saved = activeConversationCapsuleID.flatMap { capsuleStore.merge($0, proposal: proposal) } ?? capsuleStore.save(proposal, sourceText: transcript)
+                activeConversationCapsuleID = saved.id
+                autoSavedCapsuleTitle = saved.title
+                if let continuity = response.sceneContinuity { capsuleStore.recordSceneContinuity(saved.id, source: transcript, continuity: continuity) }
+            }
             replaceMessage(id: placeholderID, with: ConversationMessage(
                 id: placeholderID,
                 role: .assistant,

@@ -107,6 +107,7 @@ struct ScenarioCapsule: Codable, Identifiable {
     var latestDebrief: DebriefReport?
     var latestBranchComparison: BranchComparison?
     var nextTask: NextLearningTask?
+    var scenePathNotes: [String]? = nil
 
     var summaryForRequest: CapsuleSummary { .init(id: id, title: title, summary: summary, expressions: expressions) }
     var effectiveStage: CapabilityStage { capabilityStage ?? .captured }
@@ -183,6 +184,21 @@ final class CapsuleStore: ObservableObject {
     }
 
     func delete(_ id: UUID) { capsules.removeAll { $0.id == id }; persist() }
+    @discardableResult
+    func merge(_ id: UUID, proposal: CapsuleProposal) -> ScenarioCapsule? {
+        guard let index = capsules.firstIndex(where: { $0.id == id }) else { return nil }
+        capsules[index].summary = proposal.summary.isEmpty ? capsules[index].summary : proposal.summary
+        capsules[index].expressions = Array(Set(capsules[index].expressions + proposal.expressions)).sorted()
+        capsules[index].learningPoints = Array(Set(capsules[index].learningPoints + proposal.learningPoints)).sorted()
+        capsules[index].tags = Array(Set(capsules[index].tags + proposal.tags)).sorted()
+        capsules[index].updatedAt = Date(); persist(); return capsules[index]
+    }
+    func recordSceneContinuity(_ id: UUID, source: String, continuity: SceneContinuity) {
+        guard let index = capsules.firstIndex(where: { $0.id == id }) else { return }
+        var notes = capsules[index].scenePathNotes ?? []
+        notes.append("[\(continuity.relation)] \(source) — \(continuity.reasonChinese)")
+        capsules[index].scenePathNotes = Array(notes.suffix(40)); capsules[index].updatedAt = Date(); persist()
+    }
     func updateProfile(_ value: LearnerProfile) { profile = value; persist() }
 
     func markRehearsed(_ id: UUID) {

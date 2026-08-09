@@ -1,6 +1,13 @@
 # Android 安装、运行与验收
 
-Android 客户端使用 Kotlin + Jetpack Compose，与 iOS 共享产品信息架构、`coach-v2` 响应契约、Skill 后端、场景胶囊模型和 152 条测试资产。
+Android 客户端使用 Kotlin + Jetpack Compose，与 iOS 共享产品信息架构、`coach-v2` 响应契约、Skill 后端、场景胶囊模型和 178 条测试资产。
+
+## 最省事的模拟器测试
+
+1. 在 Android Studio 的 Device Manager 启动 API 35、带 Google APIs 或 Google Play 的模拟器。
+2. 在项目 `android` 目录运行 `gradlew.bat :app:installDebug`，或把 `app/build/outputs/apk/debug/app-debug.apk` 拖进模拟器。
+3. 开发直连可直接使用 HTTPS 模型地址；连接本机 Skill 后端时填 `http://10.0.2.2:8787`，不要填 `localhost`。
+4. 模拟器语音识别依赖镜像内的 Google 语音服务；键盘输入可完成除真机 ASR 外的全部流程测试。
 
 ## 环境
 

@@ -43,6 +43,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var selectedManual by mutableStateOf<TestCase?>(null)
     var selectedCapsule by mutableStateOf<ScenarioCapsule?>(null)
     var pendingProposal by mutableStateOf<Pair<String, CapsuleProposal>?>(null)
+    var autoSavedCapsuleTitle by mutableStateOf<String?>(null)
+    private var activeConversationCapsuleId: String? = null
     var rehearsal by mutableStateOf<RehearsalUpdate?>(null)
     var learningPrompt by mutableStateOf<String?>(null)
     var theaterMode by mutableStateOf(RehearsalMode.immersion)
@@ -69,7 +71,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     private var pendingFinalizationSeconds = 0.0
     private var autoJob: Job? = null
-    val player = SpeechPlayer(app)
+    val player = SpeechPlayer(app) { message -> error = message }
 
     fun toggleRecording() {
         player.stop()
@@ -139,7 +141,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (response.rehearsalUpdate?.completed == true) learningPrompt = null
-                response.capsuleProposal?.let { pendingProposal = clean to it }
+                response.capsuleProposal?.let { proposal ->
+                    val saved = activeConversationCapsuleId?.let { knowledge.merge(it, proposal) } ?: knowledge.save(proposal, clean).also { activeConversationCapsuleId = it.id }
+                    autoSavedCapsuleTitle = saved?.title
+                    response.sceneContinuity?.let { continuity -> saved?.let { knowledge.recordSceneContinuity(it.id, clean, continuity) } }
+                }
                 evaluation.add(EvaluationRecord(transcript=clean,intent=response.intent.name,speechSeconds=speechSeconds,finalizationSeconds=finalization,llmSeconds=llm,totalSeconds=llm+finalization,success=true,error=null,mode=config.mode.title))
                 if (config.automaticPlayback) {
                     val roleTurn = response.rehearsalUpdate?.aiTurn
@@ -186,7 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveManual(test: TestCase,response:RewriteResponse?,asr:Int?,meaning:Int?,naturalness:Int?,explanation:Int?,interaction:Int,passed:Boolean,notes:String){ evaluation.addManual(ManualRecord(test.caseId,test.title,draft,response?.intent?.name,response?.naturalEnglish,response?.coachReplyChinese,asr,meaning,naturalness,explanation,interaction,passed,notes,pendingSpeechSeconds,pendingFinalizationSeconds,lastManualLlmSeconds,lastManualSeconds));pendingManual=null }
     fun shareFile(file: File): File = file
     private fun referenceOverlap(reference:String,actual:String?):Double{if(actual.isNullOrBlank())return 0.0;val split={s:String->s.lowercase().split(Regex("[^a-z0-9]+" )).filter{it.isNotBlank()}.toSet()};val expected=split(reference);return if(expected.isEmpty())1.0 else expected.intersect(split(actual)).size.toDouble()/expected.size}
-    fun clearConversation(){messages.clear();player.stop();rehearsal=null;learningCapsuleId=null;learningActivity=null;learningPrompt=null}
+    fun clearConversation(){messages.clear();player.stop();rehearsal=null;learningCapsuleId=null;learningActivity=null;learningPrompt=null;activeConversationCapsuleId=null;autoSavedCapsuleTitle=null;pendingProposal=null}
     fun savePendingCapsule(){pendingProposal?.let{(source,proposal)->selectedCapsule=knowledge.save(proposal,source)};pendingProposal=null}
     fun dismissPendingCapsule(){pendingProposal=null}
     fun openCapsule(capsule:ScenarioCapsule){selectedCapsule=capsule;page=AppPage.CAPSULE_DETAIL}

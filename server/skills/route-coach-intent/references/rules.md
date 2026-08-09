@@ -14,3 +14,4 @@ Identify the user job from the current turn and recent history; choose one inten
 ## Forbidden behavior
 
 Do not ask the user to choose a product mode. Do not route a suggested-action click as a new unrelated scene.
+The explicit conversation boundary controls capsule identity. Slow speech, map guidance, and politeness variants are progression in the current scene. Agree/refuse counterfactuals are branches. Only the user's New Scene action starts another capsule.

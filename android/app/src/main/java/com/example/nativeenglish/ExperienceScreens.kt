@@ -90,6 +90,7 @@ fun CapsuleDetailScreen(vm:MainViewModel){
             TextButton(onClick={confirmUse=true},modifier=Modifier.fillMaxWidth()){Text("我已经在真实交流中用过")}
         }
         GuideCard("可复用语言点"){capsule.learningPoints.forEach{Text("• $it")}}
+        if(capsule.scenePathNotes.isNotEmpty())GuideCard("剧情规划"){capsule.scenePathNotes.takeLast(12).forEach{Text("• $it",fontSize=13.sp)}}
         if(capsule.tags.isNotEmpty())GuideCard("标签"){Text(capsule.tags.joinToString(" · "),color=Color.Gray)}
         TextButton(onClick={confirmDelete=true},modifier=Modifier.fillMaxWidth()){Text("删除胶囊",color=Color.Red)}
     }

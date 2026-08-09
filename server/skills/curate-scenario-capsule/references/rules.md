@@ -10,6 +10,7 @@
 ## Skill-specific rule
 
 Summarize scene, relationship, goal, expressions, learning points, strategy, source evidence, tags, and next practice; return a proposal requiring confirmation.
+Within one explicit conversation, update the existing capsule. Do not create another capsule for added route details, slow speech, map guidance, politeness variants, or hypothetical agree/refuse branches.
 
 ## Forbidden behavior
 

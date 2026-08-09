@@ -67,6 +67,9 @@ def validate_response(value: Any, source_text: str) -> dict[str, Any]:
     for key in ("naturalnessPoints", "examples", "spokenSegments", "suggestedActions", "recommendedExpressions", "learningPoints", "skillTrace", "warnings"):
         if not isinstance(value.get(key), list):
             raise ContractError(f"{key} must be an array")
+    for key in ("keyPhrases", "exampleSentences"):
+        if key in value and not isinstance(value.get(key), list):
+            raise ContractError(f"{key} must be an array")
     if not isinstance(value.get("metrics"), dict):
         raise ContractError("metrics must be an object")
     if not str(value.get("coachReplyChinese", "")).strip():

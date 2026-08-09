@@ -86,13 +86,6 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
             }
         }
         vm.error?.let { AlertDialog(onDismissRequest={vm.error=null},confirmButton={TextButton(onClick={vm.error=null}){Text("好")}},title={Text("提示")},text={Text(it)}) }
-        vm.pendingProposal?.let { (_, proposal) ->
-            AlertDialog(onDismissRequest=vm::dismissPendingCapsule,
-                title={Text("保存为场景胶囊？")},
-                text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Text(proposal.title,fontWeight=FontWeight.Bold);Text(proposal.summary);Text("保存前由你确认，不会静默写入个人知识库。",color=Color.Gray,fontSize=13.sp)}},
-                dismissButton={TextButton(onClick=vm::dismissPendingCapsule){Text("暂不保存")}},
-                confirmButton={Button(onClick=vm::savePendingCapsule){Text("确认保存")}})
-        }
     }
 }
 
@@ -148,6 +141,7 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
             IconButton(onClick=vm::clearConversation){Icon(Icons.Default.AddCircleOutline,"新场景")}
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            vm.autoSavedCapsuleTitle?.let{title->item{Text("已自动保存到：$title",color=Blue,fontSize=12.sp)}}
             items(vm.messages,key={it.id}) { Bubble(it,vm) }
             if(vm.isThinking)item{Row(verticalAlignment=Alignment.CenterVertically){CircularProgressIndicator(Modifier.size(20.dp));Spacer(Modifier.width(8.dp));Text("正在思考…",color=Color.Gray)}}
         }
@@ -230,7 +224,30 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
             Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text(message.text,color=if(message.user)Color.White else if(message.failed)Color.Red else Color.Unspecified)
                 message.response?.let{r->
-                    r.naturalEnglish?.let{english->HorizontalDivider();Row(verticalAlignment=Alignment.Top){Text(english,fontWeight=FontWeight.SemiBold,fontSize=18.sp,modifier=Modifier.weight(1f));IconButton(onClick={vm.player.speak(r.spokenSegments)}){Icon(Icons.AutoMirrored.Filled.VolumeUp,"朗读")};IconButton(onClick={clipboard.setText(AnnotatedString(english))}){Icon(Icons.Default.ContentCopy,"复制")}}}
+                    r.requestExpression?.let{item->
+                        Text("你的问题可以这样说",fontWeight=FontWeight.Bold)
+                        Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(item.english,fontWeight=FontWeight.SemiBold);Text(item.chinese,color=Color.Gray,fontSize=13.sp);Text(item.explanationChinese,color=Color.Gray,fontSize=12.sp)};IconButton(onClick={vm.player.speak(listOf(SpokenSegment("en-US",item.english)))}){Icon(Icons.AutoMirrored.Filled.VolumeUp,"朗读问题")}}
+                    }
+                    r.naturalEnglish?.takeIf{r.requestExpression==null&&r.recommendedExpressions.isEmpty()}?.let{english->HorizontalDivider();Row(verticalAlignment=Alignment.Top){Text(english,fontWeight=FontWeight.SemiBold,fontSize=18.sp,modifier=Modifier.weight(1f));IconButton(onClick={vm.player.speak(listOf(SpokenSegment("en-US",english)))}){Icon(Icons.AutoMirrored.Filled.VolumeUp,"朗读")};IconButton(onClick={clipboard.setText(AnnotatedString(english))}){Icon(Icons.Default.ContentCopy,"复制")}}}
+                    if(r.recommendedExpressions.isNotEmpty()){
+                        Text("你要的表达方案",fontWeight=FontWeight.Bold)
+                        r.recommendedExpressions.forEach{item->
+                            Surface(shape=RoundedCornerShape(10.dp),color=Blue.copy(alpha=.05f)){
+                                Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+                                    Column(Modifier.weight(1f)){Text(item.english,fontWeight=FontWeight.SemiBold);Text(item.chinese,color=Color.Gray,fontSize=13.sp);Text("${item.register} · ${item.rationaleChinese}",color=Color.Gray,fontSize=12.sp)}
+                                    IconButton(onClick={vm.player.speak(listOf(SpokenSegment("en-US",item.english)))}){Icon(Icons.AutoMirrored.Filled.VolumeUp,"朗读表达")}
+                                }
+                            }
+                        }
+                    }
+                    if(r.keyPhrases.isNotEmpty()){
+                        Text("重点词语",fontWeight=FontWeight.Bold)
+                        r.keyPhrases.forEach{item->Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(item.text,color=Blue,fontWeight=FontWeight.SemiBold);Text("${item.chinese} · ${item.noteChinese}",color=Color.Gray,fontSize=12.sp)};IconButton(onClick={vm.player.speak(listOf(SpokenSegment(item.language,item.text)))}){Icon(Icons.AutoMirrored.Filled.VolumeUp,"朗读词语")}}}
+                    }
+                    if(r.exampleSentences.isNotEmpty()){
+                        Text("例句",fontWeight=FontWeight.Bold)
+                        r.exampleSentences.forEach{item->Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(item.english);Text(item.chinese,color=Color.Gray,fontSize=13.sp)};IconButton(onClick={vm.player.speak(listOf(SpokenSegment("en-US",item.english)))}){Icon(Icons.AutoMirrored.Filled.VolumeUp,"朗读例句")}}}
+                    }
                     r.scenarioFrame?.takeIf{it.goal.isNotBlank()}?.let{frame->Surface(shape=RoundedCornerShape(10.dp),color=Blue.copy(alpha=.07f)){Column(Modifier.padding(10.dp)){Text("场景目标 · ${frame.goal}",fontWeight=FontWeight.Bold,fontSize=13.sp);if(frame.relationship.isNotBlank())Text("关系：${frame.relationship} · 语气：${frame.tone}",color=Color.Gray,fontSize=12.sp)}}}
                     if(r.naturalnessPoints.isNotEmpty()){Text("为什么更自然",fontWeight=FontWeight.Bold);r.naturalnessPoints.take(if(details)10 else 3).forEach{Text(it.part,color=Blue,fontWeight=FontWeight.SemiBold);Text(it.explanationChinese,color=Color.Gray,fontSize=14.sp)}}
                     if(details){r.alternative?.let{Text("另一种说法",fontWeight=FontWeight.Bold);Text(it)};if(r.learningPoints.isNotEmpty()){Text("本轮语言点",fontWeight=FontWeight.Bold);r.learningPoints.forEach{Text(it.title,color=Blue,fontWeight=FontWeight.SemiBold);Text(it.explanationChinese,color=Color.Gray,fontSize=14.sp)}};if(r.examples.isNotEmpty()){Text("例句",fontWeight=FontWeight.Bold);r.examples.forEach{Text("• $it")}};if(r.skillTrace.isNotEmpty())Text("Skills：${r.skillTrace.joinToString(" → "){it.name}}",color=Color.Gray,fontSize=11.sp);r.metrics?.let{Text("模型 ${it.model} · 后端 ${it.totalMs}ms",color=Color.Gray,fontSize=11.sp)}}

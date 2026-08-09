@@ -145,6 +145,10 @@ data class RehearsalUpdate(
 )
 data class SkillTrace(val name: String, val version: String, val status: String)
 data class ResponseMetrics(val providerMs: Long, val totalMs: Long, val model: String, val inputTokens: Int?, val outputTokens: Int?)
+data class RequestExpression(val english: String, val chinese: String, val explanationChinese: String)
+data class KeyPhrase(val text: String, val chinese: String, val noteChinese: String, val language: String = "en-US")
+data class ExampleSentence(val english: String, val chinese: String, val relatedPhrase: String? = null)
+data class SceneContinuity(val relation: String, val reasonChinese: String, val parentNodeHint: String? = null)
 data class CapsuleProposal(
     val title: String, val summary: String, val category: String, val relationship: String,
     val goal: String, val expressions: List<String>, val learningPoints: List<String>,
@@ -160,7 +164,9 @@ data class RewriteResponse(
     val scenarioFrame: ScenarioFrame? = null, val recommendedExpressions: List<RecommendedExpression> = emptyList(),
     val learningPoints: List<LearningPoint> = emptyList(), val rehearsalUpdate: RehearsalUpdate? = null,
     val capsuleProposal: CapsuleProposal? = null, val skillTrace: List<SkillTrace> = emptyList(),
-    val metrics: ResponseMetrics? = null, val warnings: List<String> = emptyList()
+    val metrics: ResponseMetrics? = null, val warnings: List<String> = emptyList(),
+    val requestExpression: RequestExpression? = null, val keyPhrases: List<KeyPhrase> = emptyList(),
+    val exampleSentences: List<ExampleSentence> = emptyList(), val sceneContinuity: SceneContinuity? = null
 ) {
     companion object {
         fun fromJson(json: JSONObject): RewriteResponse {
@@ -201,7 +207,11 @@ data class RewriteResponse(
                 json.optJSONArray("learningPoints").objects().map { LearningPoint(it.optString("title"), it.optString("explanationChinese"), it.optString("example")) },
                 rehearsal, proposal,
                 json.optJSONArray("skillTrace").objects().map { SkillTrace(it.optString("name"), it.optString("version"), it.optString("status")) },
-                metrics, json.optJSONArray("warnings").strings()
+                metrics, json.optJSONArray("warnings").strings(),
+                json.optJSONObject("requestExpression")?.let { RequestExpression(it.optString("english"), it.optString("chinese"), it.optString("explanationChinese")) },
+                json.optJSONArray("keyPhrases").objects().map { KeyPhrase(it.optString("text"), it.optString("chinese"), it.optString("noteChinese"), it.optString("language", "en-US")) },
+                json.optJSONArray("exampleSentences").objects().map { ExampleSentence(it.optString("english"), it.optString("chinese"), it.optNullable("relatedPhrase")) },
+                json.optJSONObject("sceneContinuity")?.let { SceneContinuity(it.optString("relation", "sameScene"), it.optString("reasonChinese"), it.optNullable("parentNodeHint")) }
             )
         }
     }
@@ -298,7 +308,7 @@ data class ScenarioCapsule(
     val sceneDefinition: SceneDefinition = SceneDefinition(), val dialogueNodes: List<DialogueNode> = emptyList(),
     val handbook: SceneHandbook = SceneHandbook(), val activeNodeId: String? = null,
     val latestDebrief: DebriefReport? = null, val latestBranchComparison: BranchComparison? = null,
-    val nextTask: NextLearningTask? = null
+    val nextTask: NextLearningTask? = null, val scenePathNotes: List<String> = emptyList()
 ) {
     val nextAction: String get() = capabilityStage.nextAction
 
@@ -312,7 +322,7 @@ data class ScenarioCapsule(
         .put("sceneDefinition", sceneDefinition.toJson()).put("dialogueNodes", JSONArray(dialogueNodes.map(DialogueNode::toJson)))
         .put("handbook", handbook.toJson()).put("activeNodeId", activeNodeId)
         .put("latestDebrief", latestDebrief?.toJson()).put("latestBranchComparison", latestBranchComparison?.toJson())
-        .put("nextTask", nextTask?.toJson())
+        .put("nextTask", nextTask?.toJson()).put("scenePathNotes", JSONArray(scenePathNotes))
         .put("evidence", JSONArray(evidence.map(LearningEvidence::toJson)))
         .put("review", JSONObject().put("due", review.due)
             .put("reviewCount", review.reviewCount).put("lastRating", review.lastRating).put("cardJson", review.cardJson))
@@ -342,7 +352,8 @@ data class ScenarioCapsule(
                 j.optInt("successfulRehearsalTurns"), scene,
                 j.optJSONArray("dialogueNodes").objects().map(DialogueNode::fromJson), SceneHandbook.fromJson(j.optJSONObject("handbook")),
                 j.optNullable("activeNodeId"), DebriefReport.fromJson(j.optJSONObject("latestDebrief")),
-                BranchComparison.fromJson(j.optJSONObject("latestBranchComparison")), NextLearningTask.fromJson(j.optJSONObject("nextTask")))
+                BranchComparison.fromJson(j.optJSONObject("latestBranchComparison")), NextLearningTask.fromJson(j.optJSONObject("nextTask")),
+                j.optJSONArray("scenePathNotes").strings())
         }
     }
 }

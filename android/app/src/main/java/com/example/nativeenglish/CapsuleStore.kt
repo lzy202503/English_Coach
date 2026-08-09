@@ -48,6 +48,25 @@ class CapsuleStore(context: Context) {
         return value
     }
 
+    fun merge(id: String, proposal: CapsuleProposal): ScenarioCapsule? {
+        val index = capsules.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val current = capsules[index]
+        val value = current.copy(
+            summary = proposal.summary.ifBlank { current.summary },
+            expressions = (current.expressions + proposal.expressions).distinct(),
+            learningPoints = (current.learningPoints + proposal.learningPoints).distinct(),
+            tags = (current.tags + proposal.tags).distinct(), updatedAt = Instant.now().toString()
+        )
+        capsules[index] = value; persist(); return value
+    }
+    fun recordSceneContinuity(id: String, source: String, continuity: SceneContinuity) {
+        val index = capsules.indexOfFirst { it.id == id }; if (index < 0) return
+        val current = capsules[index]
+        capsules[index] = current.copy(scenePathNotes = (current.scenePathNotes + "[${continuity.relation}] $source — ${continuity.reasonChinese}").takeLast(40), updatedAt = Instant.now().toString())
+        persist()
+    }
+
     fun delete(id: String) { capsules.removeAll { it.id == id }; persist() }
 
     fun updateReview(id: String, review: ReviewState) {

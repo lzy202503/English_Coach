@@ -126,7 +126,7 @@ struct MockRewriteService: RewriteServing {
                 suggestedActions: ["给我更多例句", "让我练习"]
             )
         }
-        let scenario = ["怎么", "如何", "劝", "拒绝", "老板", "客户"].contains { source.contains($0) }
+        let scenario = ["怎么", "如何", "劝", "拒绝", "老板", "客户", "问路", "路线", "地图", "politeness"].contains { source.localizedCaseInsensitiveContains($0) }
         let smoking = scenario && (source.contains("烟") || source.localizedCaseInsensitiveContains("smok"))
         let natural = smoking ? "Dad, I’m really worried about your health. Would you consider quitting smoking?" : scenario
             ? "I understand your concern, and I’d like to find an option that works for both of us."
@@ -161,7 +161,11 @@ struct MockRewriteService: RewriteServing {
             capsuleProposal: scenario ? .init(title: smoking ? "温和劝爸爸戒烟" : "兼顾双方的沟通", summary: smoking ? "用关心开场，并根据需要选择温和或坚定的戒烟请求。" : "先认可对方，再提出共同寻找方案。", category: "真实沟通", relationship: smoking ? "成年子女与父亲" : "根据用户描述", goal: smoking ? "温和劝说并保持尊重" : "得体表达诉求", expressions: expressions, learningPoints: smoking ? ["Would you consider…? 表示温和请求", "quit smoking 是戒烟；smoke less 是少抽", "be open to… 给对方回应空间"] : ["I understand your concern", "works for both of us"], strategy: smoking ? "关心 → 明确顾虑 → 可商量的请求" : "认可 → 诉求 → 共同方案", tags: ["沟通", "协商"], requiresConfirmation: true) : nil,
             skillTrace: [.init(name: "mock-skill-runtime", version: "local", status: "applied")],
             metrics: .init(providerMs: 0, totalMs: 450, model: "mock", inputTokens: nil, outputTokens: nil),
-            warnings: ["这是 Mock 返回。"]
+            warnings: ["这是 Mock 返回。"],
+            requestExpression: source.range(of: "[A-Za-z]", options: .regularExpression) == nil ? nil : .init(english: source, chinese: "你本轮提出的问题", explanationChinese: "这是向英语教练提问时更清楚的说法。"),
+            keyPhrases: [.init(text: smoking ? "Would you consider…?" : "works for both of us", chinese: smoking ? "你是否愿意考虑……？" : "对双方都合适", noteChinese: "适合口语中直接复用。", language: "en-US")],
+            exampleSentences: [.init(english: natural, chinese: smoking ? "爸爸，我真的很担心你的健康。你愿意考虑戒烟吗？" : "我理解你的顾虑，也想找一个对双方都合适的方案。", relatedPhrase: smoking ? "Would you consider…?" : "works for both of us")],
+            sceneContinuity: .init(relation: request.history.isEmpty ? "sameScene" : "progression", reasonChinese: "用户仍在延续当前沟通任务。", parentNodeHint: nil)
         )
     }
 }
@@ -233,8 +237,15 @@ struct DirectLLMRewriteService: RewriteServing {
           "capsuleProposal":null,
           "skillTrace":[{"name":"direct-contract","version":"2","status":"applied"}],
           "metrics":{"providerMs":null,"totalMs":null,"model":"string","inputTokens":null,"outputTokens":null},
-          "warnings":["开发直连未使用完整Skill后端"]
+          "warnings":["开发直连未使用完整Skill后端"],
+          "requestExpression":{"english":"string","chinese":"string","explanationChinese":"string"},
+          "keyPhrases":[{"text":"string","chinese":"string","noteChinese":"string","language":"en-US"}],
+          "exampleSentences":[{"english":"string","chinese":"string","relatedPhrase":"string"}],
+          "sceneContinuity":{"relation":"sameScene|progression|branch|newSceneSuggestion","reasonChinese":"string","parentNodeHint":null}
         }
+
+        Separate the learner's own question wording in requestExpression from the requested answer in recommendedExpressions.
+        Until the user explicitly starts a new conversation, slow speech/map help are progression and agree/refuse hypotheticals are branch, never a new capsule.
 
         Recent context:
         \(history.isEmpty ? "(none)" : history)

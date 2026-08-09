@@ -68,10 +68,6 @@ struct ContentView: View {
         .sheet(isPresented: $showingEvaluation) { EvaluationView(store: evaluation) }
         .sheet(isPresented: $showingAutomatedEvaluation) { AutomatedEvaluationView(configuration: configuration) }
         .sheet(isPresented: $showingManualEvaluation) { ManualEvaluationView(configuration: configuration) }
-        .alert("保存为场景胶囊？", isPresented: Binding(get: { viewModel.pendingCapsule != nil }, set: { if !$0 { viewModel.dismissPendingCapsule() } })) {
-            Button("暂不保存", role: .cancel) { viewModel.dismissPendingCapsule() }
-            Button("确认保存") { _ = viewModel.savePendingCapsule(); selectedTab = 1 }
-        } message: { Text(viewModel.pendingCapsule?.proposal.summary ?? "保存前由你确认，不会静默写入个人知识库。") }
         .alert("提示", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { if !$0 { viewModel.errorMessage = nil } })) { Button("好", role: .cancel) {} } message: { Text(viewModel.errorMessage ?? "") }
     }
 }
@@ -248,6 +244,7 @@ private struct ConversationList: View {
             ScrollView {
                 LazyVStack(spacing: 16) {
                     if viewModel.messages.isEmpty { EmptyCoachView() }
+                    if let title = viewModel.autoSavedCapsuleTitle { Text("已自动保存到：\(title)").font(.caption).foregroundStyle(.blue) }
                     ForEach(viewModel.messages) { message in
                         MessageBubble(message: message, viewModel: viewModel).id(message.id)
                     }
@@ -293,6 +290,7 @@ private struct MessageBubble: View {
                     CoachResponseBubble(
                         response: response,
                         replay: { viewModel.replay(response) },
+                        speak: { viewModel.player.speakEnglish($0) },
                         action: viewModel.handleSuggestedAction,
                         rate: { viewModel.rate(messageID: message.id, rating: $0) }
                     )
@@ -324,6 +322,7 @@ private struct ThinkingBubble: View {
 private struct CoachResponseBubble: View {
     let response: RewriteResponse
     let replay: () -> Void
+    let speak: (String) -> Void
     let action: (String) -> Void
     let rate: (Int) -> Void
     @State private var showingDetails = false
@@ -331,7 +330,11 @@ private struct CoachResponseBubble: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(response.coachReplyChinese)
-            if let english = response.naturalEnglish {
+            if let request = response.requestExpression {
+                Text("你的问题可以这样说").font(.subheadline.bold())
+                HStack(alignment: .top) { VStack(alignment: .leading) { Text(request.english).fontWeight(.semibold); Text(request.chinese).font(.caption).foregroundStyle(.secondary); Text(request.explanationChinese).font(.caption2).foregroundStyle(.secondary) }; Spacer(); Button { speak(request.english) } label: { Image(systemName: "speaker.wave.2.fill") } }
+            }
+            if let english = response.naturalEnglish, response.requestExpression == nil, (response.recommendedExpressions ?? []).isEmpty {
                 Divider()
                 HStack(alignment: .top) {
                     Text(english).font(.title3.weight(.semibold)).textSelection(.enabled)
@@ -339,6 +342,20 @@ private struct CoachResponseBubble: View {
                     Button(action: replay) { Image(systemName: "speaker.wave.2.fill") }
                     Button { UIPasteboard.general.string = english } label: { Image(systemName: "doc.on.doc") }
                 }
+            }
+            if let expressions = response.recommendedExpressions, !expressions.isEmpty {
+                Text("你要的表达方案").font(.subheadline.bold())
+                ForEach(expressions) { item in
+                    HStack(alignment: .top) { VStack(alignment: .leading, spacing: 2) { Text(item.english).fontWeight(.semibold); Text(item.chinese).font(.caption).foregroundStyle(.secondary); Text("\(item.register) · \(item.rationaleChinese)").font(.caption2).foregroundStyle(.secondary) }; Spacer(); Button { speak(item.english) } label: { Image(systemName: "speaker.wave.2.fill") } }.padding(8).background(.blue.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                }
+            }
+            if let phrases = response.keyPhrases, !phrases.isEmpty {
+                Text("重点词语").font(.subheadline.bold())
+                ForEach(phrases) { item in HStack { VStack(alignment: .leading) { Text(item.text).foregroundStyle(.blue).fontWeight(.semibold); Text("\(item.chinese) · \(item.noteChinese)").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button { speak(item.text) } label: { Image(systemName: "speaker.wave.2.fill") } } }
+            }
+            if let examples = response.exampleSentences, !examples.isEmpty {
+                Text("例句").font(.subheadline.bold())
+                ForEach(examples) { item in HStack { VStack(alignment: .leading) { Text(item.english); Text(item.chinese).font(.caption).foregroundStyle(.secondary) }; Spacer(); Button { speak(item.english) } label: { Image(systemName: "speaker.wave.2.fill") } } }
             }
             if let frame = response.scenarioFrame, !frame.goal.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {

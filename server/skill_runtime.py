@@ -300,6 +300,13 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
             "pathContext": path_context, "debriefReport": debrief_report,
             "branchComparison": branch_comparison, "nextTask": next_task,
         }
+    history_exists = bool(request.get("history"))
+    branch_request = any(marker in source.lower() for marker in ("if they", "if he", "if she", "如果对方", "如果他", "如果她", "要是对方", "refuse", "拒绝"))
+    continuation_request = history_exists and any(marker in source.lower() for marker in ("slow", "map", "politeness", "慢", "地图", "礼貌", "different", "另一种"))
+    continuity = "branch" if branch_request else "progression" if continuation_request else "sameScene"
+    request_expression = {"english": source, "chinese": "你本轮提出的问题", "explanationChinese": "这是你向英语教练提问时更清楚的说法。"} if re.search(r"[A-Za-z]", source) and ("try" in source.lower() or "how" in source.lower()) else None
+    phrase_text = "Would you consider…?" if scenario else "go ahead without me"
+    phrase_chinese = "你是否愿意考虑……？" if scenario else "你们先走，不用等我"
     return {
         "contractVersion": 2, "intent": intent, "routeConfidence": 0.93,
         "coachReplyChinese": reply, "originalText": source, "naturalEnglish": natural,
@@ -322,6 +329,10 @@ def _mock(request: dict[str, Any], intent: str, names: list[str]) -> dict[str, A
         "capsuleProposal": capsule, "skillTrace": _trace(names),
         "metrics": {"providerMs": 0, "totalMs": 0, "model": "mock-skill-runtime", "inputTokens": None, "outputTokens": None},
         "warnings": ["这是 Mock 返回，用于验证完整产品流程。"],
+        "requestExpression": request_expression,
+        "keyPhrases": [] if not natural else [{"text": phrase_text, "chinese": phrase_chinese, "noteChinese": "适合口语中直接复用。", "language": "en-US"}],
+        "exampleSentences": [] if not natural else [{"english": natural, "chinese": "对应的中文含义", "relatedPhrase": phrase_text}],
+        "sceneContinuity": {"relation": continuity, "reasonChinese": "用户仍在延续当前沟通任务。" if continuity != "branch" else "用户提出了当前场景中的假设结果，作为同一父场景的分支处理。", "parentNodeHint": None},
     }
 
 
@@ -333,11 +344,15 @@ Return exactly one JSON object matching contractVersion 2. Required top-level fi
 contractVersion, intent, routeConfidence, coachReplyChinese, originalText, naturalEnglish,
 alternative, naturalnessPoints, examples, spokenSegments, needsClarification, suggestedActions,
 scenarioFrame, recommendedExpressions, learningPoints, rehearsalUpdate, capsuleProposal,
-skillTrace, metrics, warnings.
+skillTrace, metrics, warnings, requestExpression, keyPhrases, exampleSentences, sceneContinuity.
 Allowed intents: express, polish, teach, clarify, scenario, practice, review.
 naturalnessPoints items use part and explanationChinese. spokenSegments items use language and text.
 recommendedExpressions items use english, chinese, register, rationaleChinese.
 learningPoints items use title, explanationChinese, example.
+requestExpression distinguishes how the learner can phrase their question from the actual requested answer.
+keyPhrases items use text, chinese, noteChinese, language. exampleSentences use english, chinese, relatedPhrase.
+Before the user explicitly starts a new conversation, sceneContinuity must remain sameScene, progression, or branch.
+Requests such as speaking slowly, pointing on a map, or varying politeness are progression; counterfactual agree/refuse outcomes are branch.
 During an active rehearsalState, rehearsalUpdate also returns turn, passed, completed,
 variation, referenceExpression, mode, sceneDefinition, sceneState, coachFeedback, branchSignal,
 endingDecision, parentNodeId, branchId, pathContext, debriefReport, branchComparison, and nextTask.
@@ -351,7 +366,7 @@ roleReply belongs only in rehearsalUpdate.aiTurn. It must stay in character and 
 Update state only from the active root-to-node path. Never use sibling or future branch content.
 When a scene ends, return one source-linked debriefReport and exactly one nextTask. Compare branches
 only when both candidates share the same parent node; use qualitative conclusions, never a total score.
-capsuleProposal must be null unless a meaningful scene exists and must require confirmation.
+capsuleProposal describes the current meaningful scene. The client auto-saves and merges it within the explicit conversation boundary.
 Do not fabricate pronunciation evidence. Preserve names, numbers, dates, negation and commitment.
 Use concise Chinese explanation and English target expressions. Do not reveal hidden reasoning.
 

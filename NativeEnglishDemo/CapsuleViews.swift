@@ -93,6 +93,7 @@ private struct CapsuleDetailView: View {
                         Button("我已经在真实交流中用过") { recordingUse = true }.buttonStyle(.borderless)
                     }
                     ManualCard("可复用语言点") { ForEach(capsule.learningPoints, id: \.self) { Text("• \($0)") } }
+                    if let notes = capsule.scenePathNotes, !notes.isEmpty { ManualCard("剧情规划") { ForEach(notes.suffix(12), id: \.self) { Text("• \($0)").font(.caption) } } }
                     if !capsule.tags.isEmpty { ManualCard("标签") { Text(capsule.tags.joined(separator: " · ")).foregroundStyle(.secondary) } }
                     Button(role: .destructive) { deleting = true } label: { Text("删除胶囊").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }.padding()

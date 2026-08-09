@@ -53,6 +53,9 @@ struct ModelSettingsView: View {
                             if isTesting { ProgressView() } else { Text("测试连接") }
                         }
                         .disabled(isTesting || configuration.validationMessage != nil)
+                        if let message = configuration.validationMessage {
+                            Text(message).font(.footnote).foregroundStyle(.orange)
+                        }
                         if let testResult { Text(testResult).font(.footnote) }
                     }
                 }

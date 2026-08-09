@@ -113,7 +113,7 @@ class RewriteService(private val config: ConfigurationStore) {
                 skillTrace=listOf(SkillTrace("assess-learner-performance","local-mock","applied")),
                 metrics=ResponseMetrics(0,450,"mock",null,null),warnings=listOf("这是 Mock 返回，仅验证学习链路。"))
         }
-        val scenario = listOf("怎么", "如何", "劝", "拒绝", "老板", "客户").any(source::contains)
+        val scenario = listOf("怎么", "如何", "劝", "拒绝", "老板", "客户", "问路", "路线", "地图", "politeness").any(source::contains)
         val smoking = scenario && listOf("烟", "smok").any { source.contains(it, true) }
         val natural = if (smoking) "Dad, I’m really worried about your health. Would you consider quitting smoking?"
         else if (scenario) "I understand your concern, and I’d like to find an option that works for both of us."
@@ -129,7 +129,11 @@ class RewriteService(private val config: ConfigurationStore) {
             ScenarioFrame("表达诉求", "根据用户描述", "spoken", "自然", if (scenario) "medium" else "low"),
             recommended,
             listOf(LearningPoint("沟通顺序", "先认可，再提出诉求。", natural)), null, proposal,
-            listOf(SkillTrace("mock-skill-runtime", "local", "applied")), ResponseMetrics(0, 450, "mock", null, null), listOf("这是 Mock 返回。"))
+            listOf(SkillTrace("mock-skill-runtime", "local", "applied")), ResponseMetrics(0, 450, "mock", null, null), listOf("这是 Mock 返回。"),
+            if(Regex("[A-Za-z]").containsMatchIn(source)) RequestExpression(source,"你本轮提出的问题","这是向英语教练提问时更清楚的说法。") else null,
+            listOf(KeyPhrase(if(smoking)"Would you consider…?" else "works for both of us",if(smoking)"你是否愿意考虑……？" else "对双方都合适","适合口语中直接复用。")),
+            listOf(ExampleSentence(natural,if(smoking)"爸爸，我真的很担心你的健康。你愿意考虑戒烟吗？" else "我理解你的顾虑，也想找一个对双方都合适的方案。",if(smoking)"Would you consider…?" else "works for both of us")),
+            SceneContinuity("sameScene","用户仍在当前沟通任务中。"))
     }
 
     private fun backend(transcript: String, history: List<ChatTurn>, tone: String, profile: LearnerProfile, capsules: List<ScenarioCapsule>, rehearsal: RehearsalUpdate?): RewriteResponse {
@@ -153,7 +157,9 @@ Use Chinese for concise coaching and English for expressions. Do not claim pronu
 Return JSON matching contractVersion 2 with every field: contractVersion, intent, routeConfidence,
 coachReplyChinese, originalText, naturalEnglish, alternative, naturalnessPoints, examples, spokenSegments,
 needsClarification, suggestedActions, scenarioFrame, recommendedExpressions, learningPoints,
-rehearsalUpdate, capsuleProposal, skillTrace, metrics, warnings.
+rehearsalUpdate, capsuleProposal, skillTrace, metrics, warnings, requestExpression, keyPhrases, exampleSentences, sceneContinuity.
+Separate the learner's own question wording in requestExpression from the requested answer in recommendedExpressions.
+Until the user explicitly starts a new conversation, keep sceneContinuity within sameScene, progression, or branch; slow speech/map help are progression and agree/refuse hypotheticals are branch.
 During an active learning state, rehearsalUpdate also returns turn, passed (null for an AI setup command),
 completed, variation, referenceExpression, mode, sceneDefinition, sceneState, coachFeedback, branchSignal,
 endingDecision, parentNodeId, and branchId. Put only the in-character response in aiTurn; never mix teaching
