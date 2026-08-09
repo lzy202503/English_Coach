@@ -30,10 +30,28 @@ class ConfigurationStore(private val context: Context) {
 
     fun saveApiKey(value: String) {
         if (value.isBlank()) { prefs.edit().remove("key_cipher").remove("key_iv").apply(); return }
+        val encrypted = encryptApiKey(value)
+        prefs.edit().putString("key_cipher", encrypted.first)
+            .putString("key_iv", encrypted.second).apply()
+    }
+
+    fun saveConnectionSettings(mode: ModelMode, baseUrl: String, model: String, apiKey: String) {
+        val editor = prefs.edit().putString("mode", mode.name)
+            .putString("base_url", baseUrl).putString("model", model)
+        if (apiKey.isBlank()) {
+            editor.remove("key_cipher").remove("key_iv")
+        } else {
+            val encrypted = encryptApiKey(apiKey)
+            editor.putString("key_cipher", encrypted.first).putString("key_iv", encrypted.second)
+        }
+        check(editor.commit()) { "无法保存模型连接配置" }
+    }
+
+    private fun encryptApiKey(value: String): Pair<String, String> {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        prefs.edit().putString("key_cipher", Base64.encodeToString(cipher.doFinal(value.toByteArray()), Base64.NO_WRAP))
-            .putString("key_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP)).apply()
+        return Base64.encodeToString(cipher.doFinal(value.toByteArray()), Base64.NO_WRAP) to
+            Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
     }
     fun loadApiKey(): String = runCatching {
         val encrypted = Base64.decode(prefs.getString("key_cipher", ""), Base64.NO_WRAP)
@@ -44,13 +62,19 @@ class ConfigurationStore(private val context: Context) {
     }.getOrDefault("")
 
     fun validationError(): String? {
+        return validationError(mode, baseUrl, model, loadApiKey().isNotBlank())
+    }
+
+    companion object {
+        fun validationError(mode: ModelMode, baseUrl: String, model: String, hasApiKey: Boolean): String? {
         if (mode == ModelMode.MOCK) return null
         val url = baseUrl.trim()
         val localBackend = mode == ModelMode.BACKEND && (url.startsWith("http://10.0.2.2") || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost"))
         if (!url.startsWith("https://") && !localBackend) return "请输入HTTPS地址；本地Skill后端可使用10.0.2.2、127.0.0.1或localhost。"
         if (mode == ModelMode.DIRECT && model.isBlank()) return "请填写模型名称。"
-        if (mode == ModelMode.DIRECT && loadApiKey().isBlank()) return "开发直连必须填写API Key。"
+        if (mode == ModelMode.DIRECT && !hasApiKey) return "开发直连必须填写API Key。"
         return null
+        }
     }
 
     private fun secretKey(): SecretKey {

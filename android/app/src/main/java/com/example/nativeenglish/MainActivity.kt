@@ -245,7 +245,42 @@ fun NativeEnglishApp(vm: MainViewModel = viewModel()) {
 
 @Composable private fun Composer(vm:MainViewModel){val context=LocalContext.current;val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)vm.toggleRecording()else vm.error="请允许麦克风权限，仍可使用文字输入。"};Surface(shadowElevation=8.dp){Column(Modifier.fillMaxWidth().padding(12.dp)){if(vm.isRecording)Text("正在聆听，点击停止后可修改…",color=Color.Gray,fontSize=13.sp);Row(verticalAlignment=Alignment.Bottom){OutlinedTextField(vm.draft,{vm.draft=it},placeholder={Text("输入中文、英文或中英混合…")},modifier=Modifier.weight(1f),maxLines=4,enabled=!vm.isRecording);Spacer(Modifier.width(8.dp));if(vm.draft.isNotBlank()&&!vm.isRecording)IconButton(onClick={vm.send()}){Icon(Icons.AutoMirrored.Filled.Send,"发送",tint=Blue,modifier=Modifier.size(32.dp))};IconButton(onClick={if(vm.isRecording)vm.toggleRecording()else if(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)vm.toggleRecording()else permission.launch(Manifest.permission.RECORD_AUDIO)}){Icon(if(vm.isRecording)Icons.Default.StopCircle else Icons.Default.Mic,"语音",tint=if(vm.isRecording)Color.Red else Blue,modifier=Modifier.size(40.dp))}}}}}
 
-@Composable private fun SettingsScreen(vm:MainViewModel){var mode by remember{mutableStateOf(vm.config.mode)};var url by remember{mutableStateOf(vm.config.baseUrl)};var model by remember{mutableStateOf(vm.config.model)};var key by remember{mutableStateOf(vm.config.loadApiKey())};var playback by remember{mutableStateOf(vm.config.automaticPlayback)};var autoSend by remember{mutableStateOf(vm.config.automaticVoiceSend)};Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){SectionCard("口语教练"){SwitchRow("回答后自动朗读",playback){playback=it;vm.config.automaticPlayback=it};SwitchRow("语音结束后自动发送",autoSend){autoSend=it;vm.config.automaticVoiceSend=it};Text(if(autoSend)"停止录音后立即请求教练回答。"else"推荐：语音先转成可编辑文字，确认或修改后再发送。",color=Color.Gray,fontSize=13.sp)};SectionCard("连接方式"){ModelMode.entries.forEach{FilterChip(selected=mode==it,onClick={mode=it;vm.config.mode=it},label={Text(it.title)})}};if(mode!=ModelMode.MOCK)SectionCard("模型服务"){OutlinedTextField(url,{url=it;vm.config.baseUrl=it},label={Text("API Base URL")},singleLine=true,modifier=Modifier.fillMaxWidth());if(mode==ModelMode.DIRECT){OutlinedTextField(model,{model=it;vm.config.model=it},label={Text("模型名称")},modifier=Modifier.fillMaxWidth());OutlinedTextField(key,{key=it;vm.config.saveApiKey(it)},label={Text("API Key")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())};Button(onClick=vm::testConnection,enabled=vm.config.validationError()==null){Text("测试连接")};vm.connectionResult?.let{Text(it,color=Color.Gray)}};SectionCard("安全说明"){Text(if(mode==ModelMode.DIRECT)"开发直连的Key使用Android Keystore保护，但正式发布仍应切换业务后端。"else"业务后端模式不会在手机保存模型供应商Key。",color=if(mode==ModelMode.DIRECT)Color(0xFFF59E0B)else Color.Gray)}}}
+@Composable private fun SettingsScreen(vm:MainViewModel){
+    var mode by remember{mutableStateOf(vm.config.mode)}
+    var url by remember{mutableStateOf(vm.config.baseUrl)}
+    var model by remember{mutableStateOf(vm.config.model)}
+    var key by remember{mutableStateOf(vm.config.loadApiKey())}
+    var playback by remember{mutableStateOf(vm.config.automaticPlayback)}
+    var autoSend by remember{mutableStateOf(vm.config.automaticVoiceSend)}
+    val validationError = ConfigurationStore.validationError(mode,url,model,key.isNotBlank())
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        SectionCard("口语教练"){
+            SwitchRow("回答后自动朗读",playback){playback=it;vm.config.automaticPlayback=it}
+            SwitchRow("语音结束后自动发送",autoSend){autoSend=it;vm.config.automaticVoiceSend=it}
+            Text(if(autoSend)"停止录音后立即请求教练回答。"else"推荐：语音先转成可编辑文字，确认或修改后再发送。",color=Color.Gray,fontSize=13.sp)
+        }
+        SectionCard("连接方式"){
+            ModelMode.entries.forEach{FilterChip(selected=mode==it,onClick={mode=it;vm.config.mode=it},label={Text(it.title)})}
+        }
+        if(mode!=ModelMode.MOCK)SectionCard("模型服务"){
+            OutlinedTextField(url,{url=it;vm.config.baseUrl=it},label={Text("API Base URL")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            if(mode==ModelMode.DIRECT){
+                OutlinedTextField(model,{model=it;vm.config.model=it},label={Text("模型名称")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(key,{key=it;vm.config.saveApiKey(it)},label={Text("API Key")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+            }
+            Button(onClick={
+                runCatching { vm.config.saveConnectionSettings(mode,url,model,key) }
+                    .onSuccess { vm.testConnection() }
+                    .onFailure { vm.connectionResult="保存配置失败：${it.message}" }
+            },enabled=validationError==null){Text("测试连接")}
+            validationError?.let{Text(it,color=Color(0xFFB45309),fontSize=13.sp)}
+            vm.connectionResult?.let{Text(it,color=Color.Gray)}
+        }
+        SectionCard("安全说明"){
+            Text(if(mode==ModelMode.DIRECT)"开发直连的Key使用Android Keystore保护，但正式发布仍应切换业务后端。"else"业务后端模式不会在手机保存模型供应商Key。",color=if(mode==ModelMode.DIRECT)Color(0xFFF59E0B)else Color.Gray)
+        }
+    }
+}
 
 @Composable
 private fun MetricsScreen(vm: MainViewModel) {
